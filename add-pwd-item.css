@@ -53,9 +53,9 @@ label {
 }
 
 input[type='text'],
-input[type='url'],
 input[type='password'],
 input[type='number'],
+select,
 textarea {
   width: 100%;
   padding: 11px 12px;
@@ -73,10 +73,24 @@ textarea {
 }
 
 input:focus,
+select:focus,
 textarea:focus {
   outline: none;
   border-color: rgba(15, 141, 138, 0.5);
   box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.url-row {
+  display: flex;
+  gap: 8px;
+}
+
+.url-row select {
+  flex: 0 0 110px;
+}
+
+.url-row input {
+  min-width: 0;
 }
 
 .password-wrapper {

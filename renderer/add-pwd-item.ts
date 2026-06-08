@@ -4,12 +4,17 @@ const toggleBtn = getAddPwdElement<HTMLButtonElement>('togglepwd');
 const pwdInput = getAddPwdElement<HTMLInputElement>('content');
 const accountInput = getAddPwdElement<HTMLInputElement>('account');
 const descriptionInput = getAddPwdElement<HTMLTextAreaElement>('description');
+const urlProtocolSelect = getAddPwdElement<HTMLSelectElement>('urlProtocol');
 const urlInput = getAddPwdElement<HTMLInputElement>('url');
 const minLengthInput = getAddPwdElement<HTMLInputElement>('minLength');
 const maxLengthInput = getAddPwdElement<HTMLInputElement>('maxLength');
 const tagsInput = getAddPwdElement<HTMLInputElement>('tags');
 const rulesDiv = getAddPwdElement<HTMLDivElement>('rules');
 const lengthDiv = getAddPwdElement<HTMLDivElement>('length');
+
+type SupportedUrlProtocol = 'http://' | 'https://';
+
+const defaultUrlProtocol: SupportedUrlProtocol = 'https://';
 
 let modifyUUID: string | null = null;
 let modeCode: -1 | 1 | 2 | 3 = -1;
@@ -26,9 +31,14 @@ pwdInput.addEventListener('input', () => {
   }
 });
 
+urlInput.addEventListener('input', () => {
+  syncUrlProtocolFromInput();
+});
+
 window.electronAPI.onInitAddPwdItem((data) => {
   rulesDiv.style.display = 'none';
   lengthDiv.style.display = 'none';
+  urlProtocolSelect.value = defaultUrlProtocol;
 
   if (data === null) {
     form.setAttribute('novalidate', '');
@@ -45,7 +55,7 @@ window.electronAPI.onInitAddPwdItem((data) => {
   form.dataset.createtime = data.createTime;
   accountInput.value = data.account;
   descriptionInput.value = data.description;
-  urlInput.value = data.url;
+  fillUrlFields(data.url);
   minLengthInput.value = String(data.length.minLength);
   maxLengthInput.value = String(data.length.maxLength);
 
@@ -81,6 +91,7 @@ async function submitPasswordRecord(): Promise<void> {
   const createTime = modeCode === 1 ? new Date().toISOString() : form.dataset.createtime || new Date().toISOString();
   const autoRules = detectPasswordRules(pwdInput.value);
   const finalRules: PasswordRule[] = isModify ? autoRules : ['custom'];
+  const normalizedUrl = buildUrlValue();
 
   const result: PasswordRecord = {
     id: modifyUUID ?? window.electronAPI.getUUID(),
@@ -90,7 +101,7 @@ async function submitPasswordRecord(): Promise<void> {
     content: pwdInput.value,
     account: accountInput.value,
     description: descriptionInput.value,
-    url: urlInput.value,
+    url: normalizedUrl,
     rules: finalRules,
     length: {
       minLength: modeCode === 3 ? minLengthInput.value || 1 : String(pwdInput.value).length,
@@ -157,4 +168,50 @@ function syncRuleCheckboxesByPassword(password: string): void {
   checkboxes.forEach((checkbox) => {
     checkbox.checked = detected.has(checkbox.value as PasswordRule);
   });
+}
+
+function syncUrlProtocolFromInput(): void {
+  const match = urlInput.value.trim().match(/^(https?):\/\/(.*)$/i);
+
+  if (!match) {
+    return;
+  }
+
+  urlProtocolSelect.value = `${match[1].toLowerCase()}://` as SupportedUrlProtocol;
+  urlInput.value = match[2];
+}
+
+function fillUrlFields(url: string): void {
+  const trimmedUrl = url.trim();
+  const match = trimmedUrl.match(/^(https?):\/\/(.*)$/i);
+
+  if (!match) {
+    urlProtocolSelect.value = defaultUrlProtocol;
+    urlInput.value = trimmedUrl;
+    return;
+  }
+
+  urlProtocolSelect.value = `${match[1].toLowerCase()}://` as SupportedUrlProtocol;
+  urlInput.value = match[2];
+}
+
+function buildUrlValue(): string {
+  const trimmedUrl = urlInput.value.trim();
+
+  if (!trimmedUrl) {
+    return '';
+  }
+
+  if (/^[a-z][a-z\d+.-]*:\/\//i.test(trimmedUrl)) {
+    const match = trimmedUrl.match(/^(https?):\/\/(.*)$/i);
+
+    if (match) {
+      urlProtocolSelect.value = `${match[1].toLowerCase()}://` as SupportedUrlProtocol;
+      return `${match[1].toLowerCase()}://${match[2]}`;
+    }
+
+    return trimmedUrl;
+  }
+
+  return `${urlProtocolSelect.value}${trimmedUrl}`;
 }

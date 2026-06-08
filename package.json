@@ -5,11 +5,12 @@
   "main": "main.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-    "build": "tsc",
+    "build": "tsc && node scripts/build-renderer.mjs",
     "start": "npm run build && electron-forge start",
     "package": "npm run build && electron-forge package",
     "make": "npm run build && electron-forge make",
-    "bingo": "npx electron-forge import && npm run make"
+    "bingo": "npx electron-forge import && npm run make",
+    "typecheck": "tsc --noEmit"
   },
   "keywords": [
     "electorn",
@@ -22,6 +23,8 @@
     "electron-store": "^8.1.0",
     "notyf": "^3.10.0",
     "npm": "^10.5.2",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
     "uuid": "^11.1.0"
   },
   "devDependencies": {
@@ -34,6 +37,9 @@
     "@electron-forge/plugin-fuses": "^7.5.0",
     "@electron/fuses": "^1.8.0",
     "@types/node": "^25.9.1",
+    "@types/react": "^19.2.2",
+    "@types/react-dom": "^19.2.2",
+    "esbuild": "^0.27.0",
     "electron": "^33.0.2",
     "typescript": "^6.0.3"
   }

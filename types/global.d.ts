@@ -1,9 +1,21 @@
 declare global {
   type PasswordRule = import('./models').PasswordRule;
   type PasswordLength = import('./models').PasswordLength;
+  type SecretMaterialStatus = import('./models').SecretMaterialStatus;
   type PasswordRecord = import('./models').PasswordRecord;
+  type StoredPasswordRecord = import('./models').StoredPasswordRecord;
   type PasswordStoreData = import('./models').PasswordStoreData;
   type ConfirmMessage = import('./models').ConfirmMessage;
+  type VaultStatus = import('./models').VaultStatus;
+  type VaultRecordSummary = import('./models').VaultRecordSummary;
+  type VaultQuery = import('./models').VaultQuery;
+  type AppSettings = import('./models').AppSettings;
+  type AssistantChatMessage = import('./models').AssistantChatMessage;
+  type AssistantChatRequest = import('./models').AssistantChatRequest;
+  type AssistantChatResponse = import('./models').AssistantChatResponse;
+  type AssistantAction = import('./models').AssistantAction;
+  type AssistantToolTrace = import('./models').AssistantToolTrace;
+  type AssistantProviderKind = import('./models').AssistantProviderKind;
   type TipType = 'success' | 'error' | 'warn';
 
   interface ElectronAPI {
@@ -25,6 +37,17 @@ declare global {
     exportPasswords: (passwords: PasswordRecord[]) => Promise<boolean>;
     importPasswords: () => Promise<boolean>;
     isDevEnvironment: () => Promise<boolean>;
+    getVaultStatus: () => Promise<VaultStatus>;
+    setupMasterPassword: (passphrase: string) => Promise<boolean>;
+    unlockVault: (passphrase: string) => Promise<boolean>;
+    lockVault: () => Promise<boolean>;
+    getVaultSettings: () => Promise<AppSettings>;
+    saveVaultSettings: (settings: AppSettings) => Promise<AppSettings>;
+    listVaultRecords: (query?: VaultQuery) => Promise<VaultRecordSummary[]>;
+    getVaultRecord: (id: string) => Promise<PasswordRecord | null>;
+    saveVaultRecord: (record: PasswordRecord) => Promise<PasswordRecord>;
+    deleteVaultRecordById: (id: string) => Promise<boolean>;
+    runAssistantChat: (request: AssistantChatRequest) => Promise<AssistantChatResponse>;
   }
 
   interface Window {

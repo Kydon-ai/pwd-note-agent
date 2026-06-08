@@ -31,7 +31,13 @@
 
         <div class="field">
             <label for="url">使用网址</label>
-            <input type="url" id="url" name="url">
+            <div class="url-row">
+                <select id="urlProtocol" name="urlProtocol" aria-label="网址协议">
+                    <option value="https://">https://</option>
+                    <option value="http://">http://</option>
+                </select>
+                <input type="text" id="url" name="url" inputmode="url" placeholder="example.com/login">
+            </div>
         </div>
 
         <div class="field" id="rules">

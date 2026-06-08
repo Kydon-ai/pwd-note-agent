@@ -49,6 +49,17 @@ const electronAPI: ElectronAPI = {
   exportPasswords: (passwords) => ipcRenderer.invoke('export-passwords', passwords),
   importPasswords: () => ipcRenderer.invoke('import-passwords'),
   isDevEnvironment: () => ipcRenderer.invoke('is-dev-environment'),
+  getVaultStatus: () => ipcRenderer.invoke('get-vault-status'),
+  setupMasterPassword: (passphrase) => ipcRenderer.invoke('setup-master-password', passphrase),
+  unlockVault: (passphrase) => ipcRenderer.invoke('unlock-vault', passphrase),
+  lockVault: () => ipcRenderer.invoke('lock-vault'),
+  getVaultSettings: () => ipcRenderer.invoke('get-vault-settings'),
+  saveVaultSettings: (settings) => ipcRenderer.invoke('save-vault-settings', settings),
+  listVaultRecords: (query) => ipcRenderer.invoke('list-vault-records', query),
+  getVaultRecord: (id) => ipcRenderer.invoke('get-vault-record', id),
+  saveVaultRecord: (record) => ipcRenderer.invoke('save-vault-record', record),
+  deleteVaultRecordById: (id) => ipcRenderer.invoke('delete-vault-record-by-id', id),
+  runAssistantChat: (request) => ipcRenderer.invoke('run-assistant-chat', request),
 };
 
 contextBridge.exposeInMainWorld('electronAPI', electronAPI);
