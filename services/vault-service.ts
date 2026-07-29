@@ -75,10 +75,11 @@ export class VaultService {
 
       this.sessionKey = unwrapSystemKey(settings.security.wrappedKey);
       if (!settings.security.salt) {
+        const unlockedSettings = this.getSettings();
         this.saveSettings({
-          ...settings,
+          ...unlockedSettings,
           security: {
-            ...settings.security,
+            ...unlockedSettings.security!,
             salt: crypto.randomBytes(16).toString('hex'),
           },
         });
@@ -213,21 +214,22 @@ export class VaultService {
     }
 
     this.ensureReady();
+    const selectedAlgorithm: VaultEncryptionAlgorithm = algorithm === 'chacha20-poly1305' ? algorithm : 'aes-256-gcm';
     const salt = crypto.randomBytes(16);
     const iv = crypto.randomBytes(12);
     const key = await deriveKey(password, salt.toString('hex'));
-    const cipher = createAeadCipher(algorithm, key, iv);
+    const cipher = createAeadCipher(selectedAlgorithm, key, iv);
     const plaintext = Buffer.from(JSON.stringify({
       version: 3,
       exportedAt: new Date().toISOString(),
-      records: this.getStoredRecords(),
+      records: this.getDecryptedRecords(),
     }), 'utf8');
     const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
 
     return JSON.stringify({
       format: 'pwd-note-vault',
       version: 1,
-      algorithm,
+      algorithm: selectedAlgorithm,
       kdf: 'scrypt',
       salt: salt.toString('hex'),
       iv: iv.toString('hex'),
@@ -242,7 +244,7 @@ export class VaultService {
    * password: 导出时设置的独立密码。
    * 返回值: 经过结构校验的记录数组。
    */
-  async decryptEncryptedExport(raw: string, password: string): Promise<StoredPasswordRecord[]> {
+  async decryptEncryptedExport(raw: string, password: string): Promise<PasswordRecord[]> {
     const payload = JSON.parse(raw) as Record<string, unknown>;
     if (payload.format !== 'pwd-note-vault' || payload.kdf !== 'scrypt') {
       throw new Error('不是受支持的 Pwd Note 加密导出文件');
@@ -263,8 +265,26 @@ export class VaultService {
     }
 
     return parsed.records
-      .map(normalizeStoredRecord)
-      .filter((record): record is StoredPasswordRecord => record !== null);
+      .map(normalizeImportedPasswordRecord)
+      .filter((record): record is PasswordRecord => record !== null);
+  }
+
+  /**
+   * 将已通过导出密码解密的明文记录重新使用当前密码库密钥保存。
+   * records: 从加密导出文件解密出的记录。
+   * 返回值: 实际写入或更新的记录数。
+   */
+  mergeDecryptedRecords(records: PasswordRecord[]): number {
+    this.ensureReady();
+    let merged = 0;
+    records.forEach((record) => {
+      const current = this.getRecordById(record.id);
+      if (!current || Date.parse(record.updateTime ?? record.createTime) >= Date.parse(current.updateTime ?? current.createTime)) {
+        this.saveRecord(record);
+        merged += 1;
+      }
+    });
+    return merged;
   }
 
   /**
@@ -599,24 +619,14 @@ function readHexField(value: unknown, fieldName: string): Buffer {
 }
 
 /**
- * 将导入数据规范化为密码库存储记录，拒绝缺少核心字段的对象。
+ * 将导入数据规范化为带明文内容的密码记录，拒绝缺少核心字段的对象。
  * raw: 导入文件中的未知对象。
- * 返回值: 合法 StoredPasswordRecord 或 null。
+ * 返回值: 合法 PasswordRecord 或 null。
  */
-function normalizeStoredRecord(raw: unknown): StoredPasswordRecord | null {
-  if (!isRecord(raw) || typeof raw.id !== 'string' || typeof raw.createTime !== 'string') {
+function normalizeImportedPasswordRecord(raw: unknown): PasswordRecord | null {
+  if (!isRecord(raw) || typeof raw.id !== 'string' || typeof raw.createTime !== 'string' || typeof raw.content !== 'string') {
     return null;
   }
-
-  const secret = isRecord(raw.secret) && typeof raw.secret.iv === 'string' && typeof raw.secret.authTag === 'string' && typeof raw.secret.ciphertext === 'string'
-    ? {
-        algorithm: 'aes-256-gcm' as const,
-        iv: raw.secret.iv,
-        authTag: raw.secret.authTag,
-        ciphertext: raw.secret.ciphertext,
-        keyVersion: Number(raw.secret.keyVersion) || 0,
-      }
-    : undefined;
 
   return {
     id: raw.id,
@@ -632,8 +642,7 @@ function normalizeStoredRecord(raw: unknown): StoredPasswordRecord | null {
       : { minLength: 0, maxLength: 0 },
     tags: Array.isArray(raw.tags) ? raw.tags.map((tag) => String(tag)) : [],
     userName: typeof raw.userName === 'string' ? raw.userName : 'default',
-    content: typeof raw.content === 'string' ? raw.content : undefined,
-    secret,
+    content: raw.content,
   };
 }
 

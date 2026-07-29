@@ -270,8 +270,8 @@ function registerIPC(): void {
       }
 
       const imported = await vaultService.decryptEncryptedExport(await fs.readFile(filePaths[0], 'utf8'), options.password);
-      mergeStoredRecords(imported);
-      logEvent(`encrypted import completed: ${imported.length} records`);
+      const merged = vaultService.mergeDecryptedRecords(imported);
+      logEvent(`encrypted import completed: ${merged} records`);
       return true;
     } catch (error) {
       logEvent('encrypted import failed', error);

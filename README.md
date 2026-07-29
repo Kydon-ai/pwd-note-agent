@@ -26,12 +26,14 @@
   - 支持批量生成并保存 10 条
 - AI 助手
   - 默认折叠，可通过右侧浮动按钮展开
+  - 助手回复支持 Markdown 渲染，云端 SSE / Ollama NDJSON 流式输出
   - 支持云端模型或本地 Ollama
   - 内置工具式查询能力，可搜索记录、读取记录详情、查看密码库概况
   - 助手返回的动作按钮可直接筛选记录或跳转到编辑页
 - 数据导入导出
-  - 支持 JSON 导出
-  - 支持 JSON 导入并按更新时间合并
+  - 支持 AES-256-GCM 与 ChaCha20-Poly1305 加密导出/导入
+  - 支持按更新时间合并加密导入记录
+  - 支持 `PWD-NOTE-BATCH/1` 文本批量上传
 
 ## 当前安全模型
 
@@ -40,6 +42,7 @@
 - 每个密码库会生成一个随机 32 字节本地库密钥
 - 库密钥通过 Electron `safeStorage` 包装后存入本地配置
 - 具体密钥内容使用 `aes-256-gcm` 加密后存盘
+- 密码库初始化时生成独立随机 salt；AI 工具只收到基于该 salt 的不可逆 HMAC 指纹，不会收到密钥明文
 - 云端 Provider 的 API Key 在安全模式启用后也会使用本地会话密钥加密保存
 
 这意味着：
@@ -91,6 +94,30 @@ AI 助手不是直接扫整个界面，而是通过内置工具访问密码库�
 - 是否允许本地模型读取密钥明文
 - Cloud `baseUrl` / `apiKey` / `model`
 - Ollama `baseUrl` / `model` / `keepAlive`
+- 加密导出算法，以及加密库导入/导出、批量文本上传
+
+### 批量文本格式
+
+批量上传文件必须以 `PWD-NOTE-BATCH/1` 开头，每条记录使用单独的 `---` 分隔：
+
+```text
+PWD-NOTE-BATCH/1
+---
+account: GitHub
+content: ghp_example_token
+tags: 工作,代码
+url: https://github.com
+username: default
+description: 个人代码仓库
+minlength: 32
+maxlength: 40
+---
+account: 公司邮箱
+content: another-secret
+tags: 工作,邮箱
+```
+
+`content` 是唯一必填字段；每条成功导入的记录都会在本地重新加密，导入文件本身不会被保存。
 
 ## 技术栈
 
@@ -213,7 +240,7 @@ npm run make
 - 当前主安全路径是系统自动解锁模式
 - `master password` 相关接口目前仍是兼容占位，不应视为完整可用的主密码方案
 - 如果本地库密钥版本发生切换，而旧 `wrappedKey` 不可恢复，旧记录明文无法直接解密
-- 当前没有完善的自动化测试集，主要依赖 `tsc` 和运行时验证
+- 当前没有完善的自动化测试集，主要依赖 `tsc`、renderer 构建和运行时验证
 
 ## 建议的后续工作
 
