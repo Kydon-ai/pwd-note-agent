@@ -60,6 +60,15 @@ const electronAPI: ElectronAPI = {
   saveVaultRecord: (record) => ipcRenderer.invoke('save-vault-record', record),
   deleteVaultRecordById: (id) => ipcRenderer.invoke('delete-vault-record-by-id', id),
   runAssistantChat: (request) => ipcRenderer.invoke('run-assistant-chat', request),
+  exportVault: (options) => ipcRenderer.invoke('export-vault', options),
+  importVault: (options) => ipcRenderer.invoke('import-vault', options),
+  importBatchPasswords: () => ipcRenderer.invoke('import-batch-passwords'),
+  startAssistantChat: (request) => ipcRenderer.invoke('start-assistant-chat', request),
+  onAssistantStream: (cb) => {
+    const listener = (_event: Electron.IpcRendererEvent, data: AssistantStreamEvent) => cb(data);
+    ipcRenderer.on('assistant-stream', listener);
+    return () => ipcRenderer.removeListener('assistant-stream', listener);
+  },
 };
 
 contextBridge.exposeInMainWorld('electronAPI', electronAPI);

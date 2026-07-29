@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, screen } from 'electron';
 import { promises as fs } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import Store from 'electron-store';
 import { AssistantService } from './services/assistant-service';
@@ -11,6 +12,7 @@ import type {
   PasswordRecord,
   StoredAppState,
   StoredPasswordRecord,
+  VaultTransferOptions,
   VaultQuery,
 } from './types/models';
 
@@ -169,9 +171,10 @@ function registerIPC(): void {
       };
 
       await fs.writeFile(filePath, JSON.stringify(payload, null, 2), 'utf8');
+      logEvent(`legacy export completed: ${filePath}`);
       return true;
     } catch (error) {
-      console.error('导出密码失败:', error);
+      logEvent('legacy export failed', error);
       return false;
     }
   });
@@ -215,9 +218,10 @@ function registerIPC(): void {
       });
 
       vaultService.replaceRecords(Array.from(current.values()));
+      logEvent(`legacy import completed: ${imported.length} records`);
       return true;
     } catch (error) {
-      console.error('导入密码失败:', error);
+      logEvent('legacy import failed', error);
       return false;
     }
   });
@@ -233,6 +237,112 @@ function registerIPC(): void {
   ipcMain.handle('save-vault-record', (_event, record: PasswordRecord) => vaultService.saveRecord(record));
   ipcMain.handle('delete-vault-record-by-id', (_event, id: string) => vaultService.deleteRecordById(id));
   ipcMain.handle('run-assistant-chat', (_event, request: AssistantChatRequest) => assistantService.runChat(request));
+
+  ipcMain.handle('export-vault', async (_event, options: VaultTransferOptions) => {
+    try {
+      const { filePath, canceled } = await dialog.showSaveDialog({
+        title: '导出加密密码库',
+        defaultPath: `pwd_note_vault_${new Date().toISOString().slice(0, 10)}.pwdvault`,
+        filters: [{ name: 'Pwd Note 加密库', extensions: ['pwdvault'] }],
+      });
+      if (canceled || !filePath) {
+        return false;
+      }
+
+      await fs.writeFile(filePath, await vaultService.createEncryptedExport(options.password, options.algorithm), 'utf8');
+      logEvent(`encrypted export completed: ${filePath}`);
+      return true;
+    } catch (error) {
+      logEvent('encrypted export failed', error);
+      return false;
+    }
+  });
+
+  ipcMain.handle('import-vault', async (_event, options: VaultTransferOptions) => {
+    try {
+      const { filePaths, canceled } = await dialog.showOpenDialog({
+        title: '导入加密密码库',
+        filters: [{ name: 'Pwd Note 加密库', extensions: ['pwdvault', 'json'] }],
+        properties: ['openFile'],
+      });
+      if (canceled || filePaths.length === 0) {
+        return false;
+      }
+
+      const imported = await vaultService.decryptEncryptedExport(await fs.readFile(filePaths[0], 'utf8'), options.password);
+      mergeStoredRecords(imported);
+      logEvent(`encrypted import completed: ${imported.length} records`);
+      return true;
+    } catch (error) {
+      logEvent('encrypted import failed', error);
+      return false;
+    }
+  });
+
+  ipcMain.handle('import-batch-passwords', async () => {
+    try {
+      const { filePaths, canceled } = await dialog.showOpenDialog({
+        title: '批量导入密钥文本',
+        filters: [{ name: 'Pwd Note 批量文本', extensions: ['txt', 'pwdtxt'] }],
+        properties: ['openFile'],
+      });
+      if (canceled || filePaths.length === 0) {
+        return { imported: 0, skipped: 0 };
+      }
+
+      const result = vaultService.importBatchText(await fs.readFile(filePaths[0], 'utf8'));
+      logEvent(`batch text import completed: ${result.imported} imported, ${result.skipped} skipped`);
+      return result;
+    } catch (error) {
+      logEvent('batch text import failed', error);
+      throw error;
+    }
+  });
+
+  ipcMain.handle('start-assistant-chat', (event, request: AssistantChatRequest) => {
+    const requestId = randomUUID();
+    void assistantService.runChatStream(request, (streamEvent) => {
+      event.sender.send('assistant-stream', { ...streamEvent, requestId });
+    }).catch((error) => {
+      event.sender.send('assistant-stream', {
+        requestId,
+        type: 'error',
+        error: error instanceof Error ? error.message : '助手调用失败',
+      });
+    });
+    return { requestId };
+  });
+}
+
+/**
+ * 按更新时间将一批导入记录合并到当前密码库。
+ * imported: 已通过加密文件校验的记录数组。
+ * 返回值: 无；合并结果直接写回 VaultService。
+ */
+function mergeStoredRecords(imported: StoredPasswordRecord[]): void {
+  const current = new Map<string, StoredPasswordRecord>();
+  vaultService.getStoredRecords().forEach((record) => current.set(record.id, record));
+  imported.forEach((record) => {
+    const previous = current.get(record.id);
+    if (!previous || Date.parse(record.updateTime ?? record.createTime) >= Date.parse(previous.updateTime ?? previous.createTime)) {
+      current.set(record.id, record);
+    }
+  });
+  vaultService.replaceRecords(Array.from(current.values()));
+}
+
+/**
+ * 将关键主进程事件写入用户数据目录，便于定位导入、导出和助手问题。
+ * message: 不包含密钥或 API Key 的事件摘要。
+ * error: 可选异常，仅记录错误消息和堆栈。
+ * 返回值: 无；日志写入失败时回退到 stderr。
+ */
+function logEvent(message: string, error?: unknown): void {
+  const detail = error instanceof Error ? `\n${error.stack ?? error.message}` : '';
+  const line = `[${new Date().toISOString()}] ${message}${detail}\n`;
+  void fs.appendFile(path.join(app.getPath('userData'), 'pwd-note.log'), line, 'utf8').catch(() => {
+    console.error(line);
+  });
 }
 
 function parseImportedRecords(raw: string): StoredPasswordRecord[] {

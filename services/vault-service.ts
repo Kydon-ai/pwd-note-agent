@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { safeStorage } from 'electron';
 import Store from 'electron-store';
 import type {
+  BatchImportResult,
   AppSettings,
   AssistantSettings,
   PasswordRecord,
@@ -9,6 +10,7 @@ import type {
   StoredAppState,
   StoredPasswordRecord,
   VaultProtectionMode,
+  VaultEncryptionAlgorithm,
   VaultQuery,
   VaultRecordSummary,
   VaultStatus,
@@ -59,6 +61,7 @@ export class VaultService {
           mode: 'system',
           keyVersion,
           wrappedKey: wrapSystemKey(nextKey),
+          salt: crypto.randomBytes(16).toString('hex'),
         },
       });
       this.migrateLegacyRecords();
@@ -71,6 +74,15 @@ export class VaultService {
       }
 
       this.sessionKey = unwrapSystemKey(settings.security.wrappedKey);
+      if (!settings.security.salt) {
+        this.saveSettings({
+          ...settings,
+          security: {
+            ...settings.security,
+            salt: crypto.randomBytes(16).toString('hex'),
+          },
+        });
+      }
       this.migrateLegacyRecords();
       return;
     }
@@ -186,6 +198,143 @@ export class VaultService {
 
   getStoredRecords(): StoredPasswordRecord[] {
     return this.store.get('pwdRecords', [] as StoredPasswordRecord[]);
+  }
+
+  /**
+   * 将当前密码库序列化为带密码保护的导出载荷。
+   *
+   * password: 用户为导出文件设置的独立密码，不会写入配置文件。
+   * algorithm: 导出文件使用的 AEAD 加密算法。
+   * 返回值: 可直接写入磁盘的 JSON 字符串。
+   */
+  async createEncryptedExport(password: string, algorithm: VaultEncryptionAlgorithm): Promise<string> {
+    if (!password) {
+      throw new Error('导出密码不能为空');
+    }
+
+    this.ensureReady();
+    const salt = crypto.randomBytes(16);
+    const iv = crypto.randomBytes(12);
+    const key = await deriveKey(password, salt.toString('hex'));
+    const cipher = createAeadCipher(algorithm, key, iv);
+    const plaintext = Buffer.from(JSON.stringify({
+      version: 3,
+      exportedAt: new Date().toISOString(),
+      records: this.getStoredRecords(),
+    }), 'utf8');
+    const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+
+    return JSON.stringify({
+      format: 'pwd-note-vault',
+      version: 1,
+      algorithm,
+      kdf: 'scrypt',
+      salt: salt.toString('hex'),
+      iv: iv.toString('hex'),
+      authTag: cipher.getAuthTag().toString('hex'),
+      ciphertext: ciphertext.toString('hex'),
+    }, null, 2);
+  }
+
+  /**
+   * 解密导入文件并返回其中的已加密记录，调用方负责与当前库合并。
+   * raw: 导入文件的完整文本。
+   * password: 导出时设置的独立密码。
+   * 返回值: 经过结构校验的记录数组。
+   */
+  async decryptEncryptedExport(raw: string, password: string): Promise<StoredPasswordRecord[]> {
+    const payload = JSON.parse(raw) as Record<string, unknown>;
+    if (payload.format !== 'pwd-note-vault' || payload.kdf !== 'scrypt') {
+      throw new Error('不是受支持的 Pwd Note 加密导出文件');
+    }
+
+    const algorithm = payload.algorithm === 'chacha20-poly1305' ? 'chacha20-poly1305' : 'aes-256-gcm';
+    const salt = readHexField(payload.salt, 'salt');
+    const iv = readHexField(payload.iv, 'iv');
+    const authTag = readHexField(payload.authTag, 'authTag');
+    const ciphertext = readHexField(payload.ciphertext, 'ciphertext');
+    const key = await deriveKey(password, salt.toString('hex'));
+    const decipher = createAeadDecipher(algorithm, key, iv);
+    decipher.setAuthTag(authTag);
+    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    const parsed = JSON.parse(decrypted.toString('utf8')) as Record<string, unknown>;
+    if (!Array.isArray(parsed.records)) {
+      throw new Error('导出文件中没有有效记录');
+    }
+
+    return parsed.records
+      .map(normalizeStoredRecord)
+      .filter((record): record is StoredPasswordRecord => record !== null);
+  }
+
+  /**
+   * 解析用户定义的批量文本格式并把有效记录写入密码库。
+   * raw: UTF-8 文本，首行必须为 PWD-NOTE-BATCH/1。
+   * 返回值: 成功导入数与跳过数。
+   */
+  importBatchText(raw: string): BatchImportResult {
+    this.ensureReady();
+    const blocks = raw.split(/\r?\n---\r?\n/);
+    if (blocks.shift()?.trim() !== 'PWD-NOTE-BATCH/1') {
+      throw new Error('批量文本格式错误：首行必须为 PWD-NOTE-BATCH/1');
+    }
+
+    let imported = 0;
+    let skipped = 0;
+    blocks.forEach((block) => {
+      const values: Record<string, string> = {};
+      block.split(/\r?\n/).forEach((line) => {
+        const separator = line.indexOf(':');
+        if (separator <= 0) {
+          return;
+        }
+
+        values[line.slice(0, separator).trim().toLowerCase()] = line.slice(separator + 1).trim();
+      });
+
+      if (!values.content) {
+        if (block.trim()) {
+          skipped += 1;
+        }
+        return;
+      }
+
+      this.saveRecord({
+        id: crypto.randomUUID(),
+        createTime: new Date().toISOString(),
+        isModify: false,
+        updateTime: null,
+        account: values.account ?? '',
+        content: values.content,
+        description: values.description ?? '',
+        url: values.url ?? '',
+        rules: detectPasswordRules(values.content),
+        length: {
+          minLength: values.minlength ?? values.content.length,
+          maxLength: values.maxlength ?? values.content.length,
+        },
+        tags: (values.tags ?? '').split(',').map((tag) => tag.trim()).filter(Boolean),
+        userName: values.username ?? 'default',
+      });
+      imported += 1;
+    });
+
+    return { imported, skipped };
+  }
+
+  /**
+   * 返回供 AI 工具使用的不可逆密钥指纹，避免把密钥明文发送给模型。
+   * id: 目标记录 ID。
+   * 返回值: 以 vault salt 为密钥计算的 SHA-256 HMAC，记录不存在或不可解密时返回 null。
+   */
+  getSecretFingerprint(id: string): string | null {
+    const record = this.getRecordById(id);
+    const salt = this.getSettings().security?.salt;
+    if (!record || !record.content || !salt || record.secretStatus === 'unavailable') {
+      return null;
+    }
+
+    return crypto.createHmac('sha256', Buffer.from(salt, 'hex')).update(record.content, 'utf8').digest('hex');
   }
 
   addRecord(record: PasswordRecord): boolean {
@@ -403,6 +552,89 @@ export class VaultService {
 
     return this.sessionKey;
   }
+}
+
+/**
+ * 创建支持导出格式的 AEAD 加密器。
+ * algorithm: 选择 AES-GCM 或 ChaCha20-Poly1305。
+ * key: scrypt 派生出的 32 字节密钥。
+ * iv: 本次导出的随机初始化向量。
+ * 返回值: 可获取认证标签的 Node 加密器。
+ */
+function createAeadCipher(
+  algorithm: VaultEncryptionAlgorithm,
+  key: Buffer,
+  iv: Buffer,
+): crypto.CipherGCM {
+  return crypto.createCipheriv(algorithm, key, iv, algorithm === 'chacha20-poly1305' ? { authTagLength: 16 } as any : undefined) as crypto.CipherGCM;
+}
+
+/**
+ * 创建支持导出格式的 AEAD 解密器。
+ * algorithm: 导出载荷声明的加密算法。
+ * key: scrypt 派生出的 32 字节密钥。
+ * iv: 导出载荷中的初始化向量。
+ * 返回值: 可设置认证标签的 Node 解密器。
+ */
+function createAeadDecipher(
+  algorithm: VaultEncryptionAlgorithm,
+  key: Buffer,
+  iv: Buffer,
+): crypto.DecipherGCM {
+  return crypto.createDecipheriv(algorithm, key, iv, algorithm === 'chacha20-poly1305' ? { authTagLength: 16 } as any : undefined) as crypto.DecipherGCM;
+}
+
+/**
+ * 从导出 JSON 中读取十六进制字段并转换为字节数组。
+ * value: 未信任的字段值。
+ * fieldName: 用于生成可读错误信息的字段名。
+ * 返回值: 非空且格式正确的 Buffer。
+ */
+function readHexField(value: unknown, fieldName: string): Buffer {
+  if (typeof value !== 'string' || !/^[0-9a-f]+$/i.test(value) || value.length % 2 !== 0) {
+    throw new Error(`导出文件字段无效：${fieldName}`);
+  }
+
+  return Buffer.from(value, 'hex');
+}
+
+/**
+ * 将导入数据规范化为密码库存储记录，拒绝缺少核心字段的对象。
+ * raw: 导入文件中的未知对象。
+ * 返回值: 合法 StoredPasswordRecord 或 null。
+ */
+function normalizeStoredRecord(raw: unknown): StoredPasswordRecord | null {
+  if (!isRecord(raw) || typeof raw.id !== 'string' || typeof raw.createTime !== 'string') {
+    return null;
+  }
+
+  const secret = isRecord(raw.secret) && typeof raw.secret.iv === 'string' && typeof raw.secret.authTag === 'string' && typeof raw.secret.ciphertext === 'string'
+    ? {
+        algorithm: 'aes-256-gcm' as const,
+        iv: raw.secret.iv,
+        authTag: raw.secret.authTag,
+        ciphertext: raw.secret.ciphertext,
+        keyVersion: Number(raw.secret.keyVersion) || 0,
+      }
+    : undefined;
+
+  return {
+    id: raw.id,
+    createTime: raw.createTime,
+    isModify: Boolean(raw.isModify),
+    updateTime: typeof raw.updateTime === 'string' ? raw.updateTime : null,
+    account: typeof raw.account === 'string' ? raw.account : '',
+    description: typeof raw.description === 'string' ? raw.description : '',
+    url: typeof raw.url === 'string' ? raw.url : '',
+    rules: Array.isArray(raw.rules) ? raw.rules as PasswordRule[] : ['custom'],
+    length: isRecord(raw.length)
+      ? { minLength: raw.length.minLength ?? 0, maxLength: raw.length.maxLength ?? 0 }
+      : { minLength: 0, maxLength: 0 },
+    tags: Array.isArray(raw.tags) ? raw.tags.map((tag) => String(tag)) : [],
+    userName: typeof raw.userName === 'string' ? raw.userName : 'default',
+    content: typeof raw.content === 'string' ? raw.content : undefined,
+    secret,
+  };
 }
 
 async function deriveKey(passphrase: string, salt: string): Promise<Buffer> {

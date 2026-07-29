@@ -3,6 +3,7 @@ export type AssistantProviderKind = 'auto' | 'cloud' | 'ollama';
 export type AssistantRole = 'system' | 'user' | 'assistant' | 'tool';
 export type VaultProtectionMode = 'system' | 'master' | 'none';
 export type SecretMaterialStatus = 'ready' | 'unavailable';
+export type VaultEncryptionAlgorithm = 'aes-256-gcm' | 'chacha20-poly1305';
 
 export interface PasswordLength {
   minLength: number | string;
@@ -56,6 +57,16 @@ export interface SecurityConfig {
   kdf?: 'scrypt';
   salt?: string;
   verifier?: string;
+}
+
+export interface VaultTransferOptions {
+  password: string;
+  algorithm: VaultEncryptionAlgorithm;
+}
+
+export interface BatchImportResult {
+  imported: number;
+  skipped: number;
 }
 
 export interface CloudProviderSettings {
@@ -143,6 +154,14 @@ export interface AssistantChatResponse {
   reply: string;
   actions: AssistantAction[];
   toolTrace: AssistantToolTrace[];
+}
+
+export interface AssistantStreamEvent {
+  requestId: string;
+  type: 'delta' | 'done' | 'error';
+  delta?: string;
+  response?: AssistantChatResponse;
+  error?: string;
 }
 
 export interface PasswordStoreData {

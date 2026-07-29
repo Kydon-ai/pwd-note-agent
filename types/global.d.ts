@@ -16,6 +16,10 @@ declare global {
   type AssistantAction = import('./models').AssistantAction;
   type AssistantToolTrace = import('./models').AssistantToolTrace;
   type AssistantProviderKind = import('./models').AssistantProviderKind;
+  type AssistantStreamEvent = import('./models').AssistantStreamEvent;
+  type BatchImportResult = import('./models').BatchImportResult;
+  type VaultTransferOptions = import('./models').VaultTransferOptions;
+  type VaultEncryptionAlgorithm = import('./models').VaultEncryptionAlgorithm;
   type TipType = 'success' | 'error' | 'warn';
 
   interface ElectronAPI {
@@ -48,6 +52,11 @@ declare global {
     saveVaultRecord: (record: PasswordRecord) => Promise<PasswordRecord>;
     deleteVaultRecordById: (id: string) => Promise<boolean>;
     runAssistantChat: (request: AssistantChatRequest) => Promise<AssistantChatResponse>;
+    exportVault: (options: VaultTransferOptions) => Promise<boolean>;
+    importVault: (options: VaultTransferOptions) => Promise<boolean>;
+    importBatchPasswords: () => Promise<BatchImportResult>;
+    startAssistantChat: (request: AssistantChatRequest) => Promise<{ requestId: string }>;
+    onAssistantStream: (cb: (event: AssistantStreamEvent) => void) => () => void;
   }
 
   interface Window {

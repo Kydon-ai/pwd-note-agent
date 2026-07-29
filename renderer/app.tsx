@@ -1,4 +1,4 @@
-import { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 type UrlProtocol = 'https://' | 'http://';
@@ -69,6 +69,8 @@ function App() {
   const [searchInput, setSearchInput] = useState('');
   const [isBusy, setIsBusy] = useState(false);
   const [chatInput, setChatInput] = useState('');
+  const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
+  const [vaultAlgorithm, setVaultAlgorithm] = useState<VaultEncryptionAlgorithm>('aes-256-gcm');
   const [chatMessages, setChatMessages] = useState<UiChatMessage[]>([
     {
       id: window.electronAPI.getUUID(),
@@ -80,6 +82,8 @@ function App() {
   const deferredSearchInput = useDeferredValue(searchInput);
   const listRequestIdRef = useRef(0);
   const recordRequestIdRef = useRef(0);
+  const streamRequestIdRef = useRef<string | null>(null);
+  const streamingMessageIdRef = useRef<string | null>(null);
   const sidebarRef = useRef<HTMLElement | null>(null);
   const selectedSummary = useMemo(
     () => recordSummaries.find((record) => record.id === selectedRecordId) ?? null,
@@ -145,6 +149,54 @@ function App() {
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  useEffect(() => {
+    const unsubscribe = window.electronAPI.onAssistantStream((event) => {
+      if (event.requestId !== streamRequestIdRef.current) {
+        return;
+      }
+
+      const messageId = streamingMessageIdRef.current;
+      if (event.type === 'delta' && messageId && event.delta) {
+        setChatMessages((current) => current.map((message) => (
+          message.id === messageId ? { ...message, content: `${message.content}${event.delta}` } : message
+        )));
+        return;
+      }
+
+      if (event.type === 'done' && messageId && event.response) {
+        setChatMessages((current) => current.map((message) => (
+          message.id === messageId
+            ? {
+                ...message,
+                content: event.response?.reply || '已完成。',
+                actions: event.response?.actions,
+                toolTrace: event.response?.toolTrace,
+                provider: event.response?.provider,
+                model: event.response?.model,
+              }
+            : message
+        )));
+        streamRequestIdRef.current = null;
+        streamingMessageIdRef.current = null;
+        setStreamingMessageId(null);
+        setIsBusy(false);
+        return;
+      }
+
+      if (event.type === 'error' && messageId) {
+        setChatMessages((current) => current.map((message) => (
+          message.id === messageId ? { ...message, content: `调用失败：${event.error ?? '助手调用失败'}` } : message
+        )));
+        streamRequestIdRef.current = null;
+        streamingMessageIdRef.current = null;
+        setStreamingMessageId(null);
+        setIsBusy(false);
+      }
+    });
+
+    return unsubscribe;
   }, []);
 
   useEffect(() => {
@@ -295,7 +347,7 @@ function App() {
 
   async function handleAssistantSend(): Promise<void> {
     const trimmed = chatInput.trim();
-    if (!trimmed || !settings) {
+    if (!trimmed || !settings || isBusy) {
       return;
     }
 
@@ -305,46 +357,57 @@ function App() {
       content: trimmed,
     };
 
-    const nextMessages = [...chatMessages, userMessage];
+    const assistantMessageId = window.electronAPI.getUUID();
+    const nextMessages = [
+      ...chatMessages,
+      userMessage,
+      {
+        id: assistantMessageId,
+        role: 'assistant' as const,
+        content: '',
+      },
+    ];
     setChatMessages(nextMessages);
     setChatInput('');
     setIsBusy(true);
+    setStreamingMessageId(assistantMessageId);
+    streamingMessageIdRef.current = assistantMessageId;
 
     try {
-      const response = await window.electronAPI.runAssistantChat({
+      const { requestId } = await window.electronAPI.startAssistantChat({
         provider: settings.assistant.preferredProvider,
-        messages: nextMessages.map((message) => ({
+        messages: [...chatMessages, userMessage].map((message) => ({
           role: message.role,
           content: message.content,
         })),
       });
-
-      setChatMessages((prev) => [
-        ...prev,
-        {
-          id: window.electronAPI.getUUID(),
-          role: 'assistant',
-          content: response.reply || '已完成。',
-          actions: response.actions,
-          toolTrace: response.toolTrace,
-          provider: response.provider,
-          model: response.model,
-        },
-      ]);
+      streamRequestIdRef.current = requestId;
       setIsAssistantOpen(true);
     } catch (error) {
       const message = error instanceof Error ? error.message : '助手调用失败';
       setChatMessages((prev) => [
-        ...prev,
-        {
-          id: window.electronAPI.getUUID(),
-          role: 'assistant',
-          content: `调用失败：${message}`,
-        },
+        ...prev.map((item) => item.id === assistantMessageId ? { ...item, content: `调用失败：${message}` } : item),
       ]);
-    } finally {
+      streamingMessageIdRef.current = null;
+      setStreamingMessageId(null);
       setIsBusy(false);
+    } finally {
+      // 流式响应会在 done/error 事件中结束忙碌状态。
     }
+  }
+
+  /**
+   * 根据文本框快捷键发送消息或保留换行。
+   * event: 聊天输入框键盘事件。
+   * 返回值: 无；普通 Enter 发送，Alt+Enter 插入换行。
+   */
+  function handleChatKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
+    if (event.key !== 'Enter' || event.altKey || event.nativeEvent.isComposing) {
+      return;
+    }
+
+    event.preventDefault();
+    void handleAssistantSend();
   }
 
   function handleNewRecord(): void {
@@ -469,6 +532,53 @@ function App() {
     window.electronAPI.showTip('success', '已切换到密码本目录');
   }
 
+  /**
+   * 打开系统保存对话框并导出带独立密码的加密密码库。
+   * 返回值: Promise<void>；取消或失败时通过提示反馈。
+   */
+  async function handleExportVault(): Promise<void> {
+    const password = window.prompt('请设置导出文件密码（不会保存到应用配置）：');
+    if (!password) {
+      return;
+    }
+
+    const success = await window.electronAPI.exportVault({ password, algorithm: vaultAlgorithm });
+    window.electronAPI.showTip(success ? 'success' : 'error', success ? '加密密码库已导出' : '导出已取消或失败');
+  }
+
+  /**
+   * 打开系统文件选择器并导入加密密码库。
+   * 返回值: Promise<void>；成功后刷新当前目录。
+   */
+  async function handleImportVault(): Promise<void> {
+    const password = window.prompt('请输入导出文件密码：');
+    if (!password) {
+      return;
+    }
+
+    const success = await window.electronAPI.importVault({ password, algorithm: vaultAlgorithm });
+    if (success) {
+      await refreshRecords(deferredSearchInput);
+    }
+    window.electronAPI.showTip(success ? 'success' : 'error', success ? '加密密码库已导入' : '导入已取消或失败');
+  }
+
+  /**
+   * 导入用户按 PWD-NOTE-BATCH/1 格式准备的批量密钥文本。
+   * 返回值: Promise<void>；展示成功导入与跳过的记录数量。
+   */
+  async function handleBatchImport(): Promise<void> {
+    try {
+      const result = await window.electronAPI.importBatchPasswords();
+      if (result.imported > 0) {
+        await refreshRecords(deferredSearchInput);
+      }
+      window.electronAPI.showTip('success', `批量导入 ${result.imported} 条，跳过 ${result.skipped} 条`);
+    } catch (error) {
+      window.electronAPI.showTip('error', error instanceof Error ? error.message : '批量导入失败');
+    }
+  }
+
   if (!status) {
     return <div className="workspace-shell loading-shell">正在初始化工作台...</div>;
   }
@@ -486,7 +596,31 @@ function App() {
 
   return (
     <>
-      <div className={isAssistantOpen ? 'workspace-shell assistant-open' : 'workspace-shell assistant-closed'}>
+      <div className="app-frame">
+        <nav className="app-rail" aria-label="主导航">
+          <button
+            type="button"
+            className="rail-button rail-key-button"
+            onClick={() => void handleViewVault()}
+            aria-label="打开密钥列表"
+            title="密钥列表"
+          >
+            <span aria-hidden="true">◆</span>
+          </button>
+          <div className="rail-spacer" />
+          <button
+            type="button"
+            className="rail-button"
+            onClick={() => setShowSettings(true)}
+            aria-label="打开设置"
+            title="设置"
+          >
+            <span aria-hidden="true">⚙</span>
+          </button>
+        </nav>
+
+        <div className="app-content">
+          <div className={isAssistantOpen ? 'workspace-shell assistant-open' : 'workspace-shell assistant-closed'}>
         <header className="topbar">
           <div className="brand-block">
             {/* <p className="eyebrow">Vault + AI Workspace</p> */}
@@ -495,9 +629,6 @@ function App() {
           <div className="toolbar">
             <button type="button" className="ghost-button" onClick={handleNewRecord}>
               新建密钥
-            </button>
-            <button type="button" className="ghost-button" onClick={() => setShowSettings(true)}>
-              用户配置
             </button>
           </div>
         </header>
@@ -818,13 +949,13 @@ function App() {
                 {chatMessages.map((message) => (
                   <article
                     key={message.id}
-                    className={message.role === 'user' ? 'chat-bubble user-bubble' : 'chat-bubble assistant-bubble'}
+                    className={`${message.role === 'user' ? 'chat-bubble user-bubble' : 'chat-bubble assistant-bubble'}${message.id === streamingMessageId ? ' streaming-bubble' : ''}`}
                   >
                     <div className="bubble-head">
                       <strong>{message.role === 'user' ? '你' : '助手'}</strong>
                       {message.model && <span>{message.model}</span>}
                     </div>
-                    <p>{message.content}</p>
+                    <MarkdownContent content={message.content || '正在思考…'} />
                     {message.actions && message.actions.length > 0 && (
                       <div className="action-chip-row">
                         {message.actions.map((action, index) => (
@@ -855,9 +986,10 @@ function App() {
 
               <div className="chat-compose">
                 <textarea
-                  rows={4}
+                  rows={2}
                   value={chatInput}
                   onChange={(event) => setChatInput(event.currentTarget.value)}
+                  onKeyDown={handleChatKeyDown}
                   placeholder="例如：帮我找出支付相关的密钥，并打开最可能要改的那一条"
                 />
                 <button type="button" className="primary-button" disabled={isBusy} onClick={() => void handleAssistantSend()}>
@@ -866,7 +998,9 @@ function App() {
               </div>
             </section>
           )}
+          </div>
         </div>
+      </div>
       </div>
 
       {!isAssistantOpen && (
@@ -886,10 +1020,46 @@ function App() {
           <div className="settings-dialog panel" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
             <div className="panel-head">
               <div>
-                <p className="eyebrow">Provider & Privacy</p>
+                <p className="eyebrow">Workspace Settings</p>
                 <h2>用户配置</h2>
               </div>
+              <button type="button" className="icon-button" onClick={() => setShowSettings(false)} aria-label="关闭设置">
+                ×
+              </button>
             </div>
+
+            <section className="settings-column settings-wide">
+              <div className="settings-section-head">
+                <div>
+                  <h3>密码库迁移与备份</h3>
+                  <p>导出文件使用独立密码加密；批量文本导入会立即写入当前密码库。</p>
+                </div>
+                <span className="status-mark">本地优先</span>
+              </div>
+              <div className="settings-action-grid">
+                <Field label="导出加密算法">
+                  <select
+                    value={vaultAlgorithm}
+                    onChange={(event) => setVaultAlgorithm(event.currentTarget.value as VaultEncryptionAlgorithm)}
+                  >
+                    <option value="aes-256-gcm">AES-256-GCM</option>
+                    <option value="chacha20-poly1305">ChaCha20-Poly1305</option>
+                  </select>
+                </Field>
+                <div className="settings-button-row">
+                  <button type="button" className="primary-button" onClick={() => void handleExportVault()}>
+                    导出加密库
+                  </button>
+                  <button type="button" className="ghost-button" onClick={() => void handleImportVault()}>
+                    导入加密库
+                  </button>
+                  <button type="button" className="ghost-button" onClick={() => void handleBatchImport()}>
+                    批量上传文本
+                  </button>
+                </div>
+              </div>
+              <code className="format-hint">PWD-NOTE-BATCH/1 · account: GitHub · content: token · tags: work,cloud · ---</code>
+            </section>
 
             <div className="settings-grid">
               <Field label="默认 Provider" full>
@@ -963,55 +1133,10 @@ function App() {
                 />
               </Field>
 
-              <Field label="云端可读明文">
-                <label className="toggle-line">
-                  <input
-                    type="checkbox"
-                    checked={settingsDraft.assistant.allowSecretMaterialToCloud}
-                    onChange={(event) => {
-                      const allowSecretMaterialToCloud = event.currentTarget.checked;
-
-                      setSettingsDraft((current) =>
-                        current
-                          ? {
-                              ...current,
-                              assistant: {
-                                ...current.assistant,
-                                allowSecretMaterialToCloud,
-                              },
-                            }
-                          : current,
-                      );
-                    }}
-                  />
-                  <span>允许云端模型读取明文密钥</span>
-                </label>
-              </Field>
-
-              <Field label="本地可读明文">
-                <label className="toggle-line">
-                  <input
-                    type="checkbox"
-                    checked={settingsDraft.assistant.allowSecretMaterialToLocal}
-                    onChange={(event) => {
-                      const allowSecretMaterialToLocal = event.currentTarget.checked;
-
-                      setSettingsDraft((current) =>
-                        current
-                          ? {
-                              ...current,
-                              assistant: {
-                                ...current.assistant,
-                                allowSecretMaterialToLocal,
-                              },
-                            }
-                          : current,
-                      );
-                    }}
-                  />
-                  <span>允许本地 Ollama 读取明文密钥</span>
-                </label>
-              </Field>
+              <div className="settings-column settings-wide security-note">
+                <h3>助手隐私边界</h3>
+                <p>无论使用云端模型还是本地 Ollama，工具只会提供元数据与基于数据库盐计算的不可逆指纹，密钥明文始终留在本地。</p>
+              </div>
 
               <div className="settings-column">
                 <h3>云端 LLM</h3>
@@ -1179,6 +1304,130 @@ function App() {
       )}
     </>
   );
+}
+
+/**
+ * 将助手返回的常用 Markdown 块级语法渲染为 React 节点。
+ * content: 模型返回的 Markdown 文本。
+ * 返回值: 不使用 innerHTML 的安全 React 内容树。
+ */
+function MarkdownContent({ content }: { content: string }): ReactNode {
+  const lines = content.replace(/\r\n/g, '\n').split('\n');
+  const nodes: ReactNode[] = [];
+  let index = 0;
+
+  while (index < lines.length) {
+    const line = lines[index];
+    if (!line.trim()) {
+      index += 1;
+      continue;
+    }
+
+    if (line.startsWith('```')) {
+      const language = line.slice(3).trim();
+      const codeLines: string[] = [];
+      index += 1;
+      while (index < lines.length && !lines[index].startsWith('```')) {
+        codeLines.push(lines[index]);
+        index += 1;
+      }
+      index += 1;
+      nodes.push(
+        <pre key={`code-${index}`} className="markdown-code">
+          <code data-language={language || undefined}>{codeLines.join('\n')}</code>
+        </pre>,
+      );
+      continue;
+    }
+
+    const heading = line.match(/^(#{1,3})\s+(.+)$/);
+    if (heading) {
+      const Heading = `h${heading[1].length}` as 'h1' | 'h2' | 'h3';
+      nodes.push(<Heading key={`heading-${index}`}>{renderInlineMarkdown(heading[2], `heading-${index}`)}</Heading>);
+      index += 1;
+      continue;
+    }
+
+    if (/^[-*]\s+/.test(line)) {
+      const items: string[] = [];
+      while (index < lines.length && /^[-*]\s+/.test(lines[index])) {
+        items.push(lines[index].replace(/^[-*]\s+/, ''));
+        index += 1;
+      }
+      nodes.push(
+        <ul key={`ul-${index}`}>
+          {items.map((item, itemIndex) => <li key={itemIndex}>{renderInlineMarkdown(item, `ul-${index}-${itemIndex}`)}</li>)}
+        </ul>,
+      );
+      continue;
+    }
+
+    if (/^\d+\.\s+/.test(line)) {
+      const items: string[] = [];
+      while (index < lines.length && /^\d+\.\s+/.test(lines[index])) {
+        items.push(lines[index].replace(/^\d+\.\s+/, ''));
+        index += 1;
+      }
+      nodes.push(
+        <ol key={`ol-${index}`}>
+          {items.map((item, itemIndex) => <li key={itemIndex}>{renderInlineMarkdown(item, `ol-${index}-${itemIndex}`)}</li>)}
+        </ol>,
+      );
+      continue;
+    }
+
+    if (line.startsWith('> ')) {
+      nodes.push(<blockquote key={`quote-${index}`}>{renderInlineMarkdown(line.slice(2), `quote-${index}`)}</blockquote>);
+      index += 1;
+      continue;
+    }
+
+    const paragraph: string[] = [];
+    while (index < lines.length && lines[index].trim() && !/^(#{1,3})\s+|^[-*]\s+|^\d+\.\s+|^>\s|^```/.test(lines[index])) {
+      paragraph.push(lines[index]);
+      index += 1;
+    }
+    nodes.push(<p key={`paragraph-${index}`}>{renderInlineMarkdown(paragraph.join('\n'), `paragraph-${index}`)}</p>);
+  }
+
+  return <div className="markdown-content">{nodes}</div>;
+}
+
+/**
+ * 渲染 Markdown 行内的粗体、斜体、行内代码和安全链接。
+ * value: 单个 Markdown 文本片段。
+ * keyPrefix: React 节点 key 前缀。
+ * 返回值: 行内 React 节点数组。
+ */
+function renderInlineMarkdown(value: string, keyPrefix: string): ReactNode[] {
+  const tokenPattern = /(\[[^\]]+\]\(https?:\/\/[^)\s]+\)|`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/g;
+  const nodes: ReactNode[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = tokenPattern.exec(value)) !== null) {
+    if (match.index > lastIndex) {
+      nodes.push(value.slice(lastIndex, match.index));
+    }
+
+    const token = match[0];
+    if (token.startsWith('**')) {
+      nodes.push(<strong key={`${keyPrefix}-strong-${match.index}`}>{token.slice(2, -2)}</strong>);
+    } else if (token.startsWith('*')) {
+      nodes.push(<em key={`${keyPrefix}-em-${match.index}`}>{token.slice(1, -1)}</em>);
+    } else if (token.startsWith('`')) {
+      nodes.push(<code key={`${keyPrefix}-code-${match.index}`}>{token.slice(1, -1)}</code>);
+    } else {
+      const link = token.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
+      nodes.push(link ? <a key={`${keyPrefix}-link-${match.index}`} href={link[2]} target="_blank" rel="noreferrer">{link[1]}</a> : token);
+    }
+    lastIndex = match.index + token.length;
+  }
+
+  if (lastIndex < value.length) {
+    nodes.push(value.slice(lastIndex));
+  }
+  return nodes;
 }
 
 function SecurityCard(props: {

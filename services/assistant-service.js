@@ -65,7 +65,31 @@ class AssistantService {
     constructor(vaultService) {
         this.vaultService = vaultService;
     }
+    /**
+     * 执行一次完整助手对话并等待最终结果。
+     * request: Provider 与历史消息。
+     * 返回值: 包含最终回复、工具轨迹和可操作动作的响应。
+     */
     async runChat(request) {
+        return this.runChatInternal(request);
+    }
+    /**
+     * 执行流式助手对话，在模型输出片段到达时立即回调。
+     * request: Provider 与历史消息。
+     * onEvent: 接收文本增量和最终响应事件的回调。
+     * 返回值: Promise<void>；最终响应通过 done 事件传递。
+     */
+    async runChatStream(request, onEvent) {
+        const response = await this.runChatInternal(request, (delta) => onEvent({ type: 'delta', delta }));
+        onEvent({ type: 'done', response });
+    }
+    /**
+     * 执行助手工具循环，统一承载同步和流式两种入口。
+     * request: Provider 与历史消息。
+     * onDelta: 可选的模型文本增量回调。
+     * 返回值: 助手最终结构化响应。
+     */
+    async runChatInternal(request, onDelta) {
         const settings = this.vaultService.getSettings();
         const provider = resolveProvider(request.provider, settings);
         const maxToolRounds = settings.assistant.maxToolRounds;
@@ -86,7 +110,7 @@ class AssistantService {
             })),
         ];
         for (let round = 0; round < maxToolRounds; round += 1) {
-            const response = await this.callProvider(provider, settings, messages);
+            const response = await this.callProvider(provider, settings, messages, onDelta);
             if (response.toolCalls.length === 0) {
                 return {
                     provider,
@@ -109,7 +133,7 @@ class AssistantService {
                 })),
             });
             for (const toolCall of response.toolCalls) {
-                const execution = await this.executeTool(toolCall, provider, settings);
+                const execution = await this.executeTool(toolCall);
                 toolTrace.push({
                     tool: toolCall.name,
                     args: toolCall.arguments,
@@ -150,13 +174,13 @@ class AssistantService {
             toolTrace,
         };
     }
-    async callProvider(provider, settings, messages) {
+    async callProvider(provider, settings, messages, onDelta) {
         if (provider === 'cloud') {
-            return callCloudProvider(settings, messages);
+            return callCloudProvider(settings, messages, onDelta);
         }
-        return callOllamaProvider(settings, messages);
+        return callOllamaProvider(settings, messages, onDelta);
     }
-    async executeTool(toolCall, provider, settings) {
+    async executeTool(toolCall) {
         if (toolCall.name === 'vault_search_records') {
             const query = {
                 text: typeof toolCall.arguments.query === 'string' ? toolCall.arguments.query : '',
@@ -187,20 +211,19 @@ class AssistantService {
                     summary: '未找到目标记录',
                 };
             }
-            const canExposeSecret = canExposeSecretMaterial(provider, settings);
-            const payloadRecord = includeSecret && canExposeSecret
-                ? record
-                : {
-                    ...record,
-                    content: includeSecret ? '[secret withheld by privacy policy]' : '[secret not requested]',
-                };
+            const secretFingerprint = this.vaultService.getSecretFingerprint(recordId);
+            const payloadRecord = {
+                ...record,
+                content: '[secret withheld; only salted fingerprint is available to the assistant]',
+                secretFingerprint,
+            };
             return {
                 payload: {
                     found: true,
                     record: payloadRecord,
-                    secretExposed: includeSecret && canExposeSecret,
+                    secretExposed: false,
                 },
-                summary: includeSecret && canExposeSecret ? '已读取记录详情与密钥明文' : '已读取记录详情',
+                summary: includeSecret ? '已读取记录详情与加盐指纹，密钥明文不会发送给模型' : '已读取记录详情',
             };
         }
         if (toolCall.name === 'vault_overview') {
@@ -245,13 +268,14 @@ function resolveProvider(requested, settings) {
     }
     return 'cloud';
 }
-function canExposeSecretMaterial(provider, settings) {
-    if (provider === 'cloud') {
-        return settings.assistant.allowSecretMaterialToCloud;
-    }
-    return settings.assistant.allowSecretMaterialToLocal;
-}
-async function callCloudProvider(settings, messages) {
+/**
+ * 调用 OpenAI 兼容的云端 Chat Completions 接口。
+ * settings: 当前助手配置。
+ * messages: 包含系统消息、用户消息和工具结果的上下文。
+ * onDelta: 存在时启用 SSE 流式读取并逐段回调文本。
+ * 返回值: 规范化后的模型回复与工具调用。
+ */
+async function callCloudProvider(settings, messages, onDelta) {
     const cloud = settings.assistant.cloud;
     if (!cloud.baseUrl || !cloud.apiKey || !cloud.model) {
         throw new Error('云端 LLM 配置不完整');
@@ -264,6 +288,7 @@ async function callCloudProvider(settings, messages) {
         },
         body: JSON.stringify({
             model: cloud.model,
+            stream: Boolean(onDelta),
             temperature: 0.2,
             messages,
             tools: TOOL_DEFINITIONS.map((tool) => ({
@@ -273,10 +298,14 @@ async function callCloudProvider(settings, messages) {
             tool_choice: 'auto',
         }),
     });
-    const payload = (await response.json());
     if (!response.ok) {
+        const payload = (await response.json());
         throw new Error(String(payload.error?.message ?? payload.message ?? '云端 LLM 请求失败'));
     }
+    if (onDelta) {
+        return readCloudStream(response, onDelta, cloud.model);
+    }
+    const payload = (await response.json());
     const message = payload.choices?.[0]?.message ?? {};
     return {
         model: payload.model ?? cloud.model,
@@ -284,7 +313,14 @@ async function callCloudProvider(settings, messages) {
         toolCalls: normalizeToolCalls(message.tool_calls),
     };
 }
-async function callOllamaProvider(settings, messages) {
+/**
+ * 调用 Ollama Chat API，兼容其逐行 JSON 流和非流式响应。
+ * settings: 当前助手配置。
+ * messages: 包含系统消息、用户消息和工具结果的上下文。
+ * onDelta: 存在时启用 NDJSON 流式读取并逐段回调文本。
+ * 返回值: 规范化后的模型回复与工具调用。
+ */
+async function callOllamaProvider(settings, messages, onDelta) {
     const ollama = settings.assistant.ollama;
     if (!ollama.baseUrl || !ollama.model) {
         throw new Error('Ollama 配置不完整');
@@ -296,7 +332,7 @@ async function callOllamaProvider(settings, messages) {
         },
         body: JSON.stringify({
             model: ollama.model,
-            stream: false,
+            stream: Boolean(onDelta),
             keep_alive: ollama.keepAlive,
             messages,
             tools: TOOL_DEFINITIONS.map((tool) => ({
@@ -308,16 +344,131 @@ async function callOllamaProvider(settings, messages) {
             },
         }),
     });
-    const payload = (await response.json());
     if (!response.ok) {
+        const payload = (await response.json());
         throw new Error(String(payload.error ?? 'Ollama 请求失败'));
     }
+    if (onDelta) {
+        return readOllamaStream(response, onDelta, ollama.model);
+    }
+    const payload = (await response.json());
     const message = payload.message ?? {};
     return {
         model: payload.model ?? ollama.model,
         content: normalizeMessageContent(message.content),
         toolCalls: normalizeToolCalls(message.tool_calls),
     };
+}
+/**
+ * 读取 OpenAI 兼容服务的 SSE 流并拼接可能被拆分的工具调用。
+ * response: fetch 返回的流式响应。
+ * onDelta: 文本增量回调。
+ * fallbackModel: 服务未返回 model 时的本地模型名。
+ * 返回值: 完整 ProviderResponse。
+ */
+async function readCloudStream(response, onDelta, fallbackModel) {
+    const reader = requireResponseBody(response).getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let model = fallbackModel;
+    let content = '';
+    const toolCalls = new Map();
+    while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) {
+            break;
+        }
+        buffer += decoder.decode(chunk.value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() ?? '';
+        lines.forEach((line) => {
+            const payload = line.startsWith('data:') ? line.slice(5).trim() : '';
+            if (!payload || payload === '[DONE]') {
+                return;
+            }
+            const parsed = safeJsonParse(payload);
+            model = typeof parsed.model === 'string' ? parsed.model : model;
+            const choice = parsed.choices?.[0] ?? {};
+            const delta = choice.delta ?? {};
+            const text = normalizeMessageContent(delta.content);
+            if (text) {
+                content += text;
+                onDelta(text);
+            }
+            if (Array.isArray(delta.tool_calls)) {
+                delta.tool_calls.forEach((raw, index) => {
+                    const current = toolCalls.get(index) ?? { id: node_crypto_1.default.randomUUID(), name: '', arguments: '' };
+                    if (typeof raw.id === 'string')
+                        current.id = raw.id;
+                    if (typeof raw.function?.name === 'string')
+                        current.name += raw.function.name;
+                    if (typeof raw.function?.arguments === 'string')
+                        current.arguments += raw.function.arguments;
+                    toolCalls.set(index, current);
+                });
+            }
+        });
+    }
+    return {
+        model,
+        content,
+        toolCalls: normalizeToolCalls(Array.from(toolCalls.values()).map((toolCall) => ({
+            id: toolCall.id,
+            type: 'function',
+            function: { name: toolCall.name, arguments: toolCall.arguments },
+        }))),
+    };
+}
+/**
+ * 读取 Ollama 的 NDJSON 流并拼接文本与工具调用。
+ * response: fetch 返回的流式响应。
+ * onDelta: 文本增量回调。
+ * fallbackModel: 服务未返回 model 时的本地模型名。
+ * 返回值: 完整 ProviderResponse。
+ */
+async function readOllamaStream(response, onDelta, fallbackModel) {
+    const reader = requireResponseBody(response).getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let model = fallbackModel;
+    let content = '';
+    const rawToolCalls = [];
+    while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) {
+            break;
+        }
+        buffer += decoder.decode(chunk.value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() ?? '';
+        lines.forEach((line) => {
+            if (!line.trim()) {
+                return;
+            }
+            const parsed = safeJsonParse(line);
+            model = typeof parsed.model === 'string' ? parsed.model : model;
+            const text = normalizeMessageContent(parsed.message?.content);
+            if (text) {
+                content += text;
+                onDelta(text);
+            }
+            if (Array.isArray(parsed.message?.tool_calls)) {
+                rawToolCalls.push(...parsed.message.tool_calls);
+            }
+        });
+    }
+    return { model, content, toolCalls: normalizeToolCalls(rawToolCalls) };
+}
+/**
+ * 确保流式响应包含可读取的 body。
+ * response: fetch 返回的响应对象。
+ * 返回值: 非空 ReadableStream，否则抛出网络响应错误。
+ */
+function requireResponseBody(response) {
+    if (!response.body) {
+        throw new Error('模型服务未返回可读取的流');
+    }
+    return response.body;
 }
 function normalizeToolCalls(rawToolCalls) {
     if (!Array.isArray(rawToolCalls)) {
