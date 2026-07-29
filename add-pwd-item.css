@@ -5,8 +5,8 @@
   --green: #16794c;
   --blue: #1d4ed8;
   --gray: #6b7280;
-  --gray-light: #f3f4f6;
-  --line: #d1d5db;
+  --gray-light: var(--white);
+  --line: var(--gray);
 }
 
 * { box-sizing: border-box; }
