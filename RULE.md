@@ -25,4 +25,3 @@ def my_fun(name: str, age: int) -> MyType:
 
 ## 3.关键输出使用logging
 请使用logging开发，将部分关键控制台或者浏览器控制台输出保存到文件日志，以供你自己审阅
-
