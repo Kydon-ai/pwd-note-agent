@@ -294,6 +294,9 @@ function registerIPC(): void {
   ipcMain.handle('start-assistant-chat', (event, request: AssistantChatRequest) => {
     const requestId = randomUUID();
     void assistantService.runChatStream(request, (streamEvent) => {
+      if (streamEvent.type === 'done' && streamEvent.response) {
+        logEvent(`assistant stream completed: provider=${streamEvent.response.provider}, model=${streamEvent.response.model}`);
+      }
       event.sender.send('assistant-stream', { ...streamEvent, requestId });
     }).catch((error) => {
       event.sender.send('assistant-stream', {
