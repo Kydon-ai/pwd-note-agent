@@ -49,6 +49,7 @@ if (!rootElement) {
 
 createRoot(rootElement).render(<App />);
 
+/** 主工作区组件：协调密码目录、记录编辑器、设置弹窗与 AI 助手状态。 */
 function App() {
   const [status, setStatus] = useState<VaultStatus | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
@@ -92,12 +93,14 @@ function App() {
   const isUnlocked = status?.unlocked ?? false;
   const hasUnavailableSecret = draft.secretStatus === 'unavailable';
 
+  /** 从主进程刷新密码库锁定与 Provider 状态。 */
   const refreshStatus = useCallback(async () => {
     const nextStatus = await window.electronAPI.getVaultStatus();
     setStatus(nextStatus);
     return nextStatus;
   }, []);
 
+  /** 从主进程读取配置并同步编辑草稿。 */
   const refreshSettings = useCallback(async () => {
     const nextSettings = await window.electronAPI.getVaultSettings();
     setSettings(nextSettings);
@@ -105,6 +108,7 @@ function App() {
     return nextSettings;
   }, []);
 
+  /** 按当前搜索词刷新目录，并维持合理的选中记录。 */
   const refreshRecords = useCallback(async (queryText: string) => {
     if (!isUnlocked) {
       setRecordSummaries((current) => (current.length === 0 ? current : []));
@@ -272,6 +276,7 @@ function App() {
     };
   }, [isUnlocked, selectedRecordId]);
 
+  /** 保存当前记录并刷新目录。 */
   async function handleSaveRecord(): Promise<void> {
     if (!draft.content.trim()) {
       if (draft.secretStatus === 'unavailable') {
@@ -297,6 +302,7 @@ function App() {
     }
   }
 
+  /** 二次确认后删除当前记录。 */
   async function handleDeleteRecord(): Promise<void> {
     if (!selectedRecordId) {
       return;
@@ -327,6 +333,7 @@ function App() {
     }
   }
 
+  /** 保存用户配置并刷新密码库状态。 */
   async function handleSaveSettings(): Promise<void> {
     if (!settingsDraft) {
       return;
@@ -345,6 +352,7 @@ function App() {
     }
   }
 
+  /** 创建用户消息并启动助手流式请求。 */
   async function handleAssistantSend(): Promise<void> {
     const trimmed = chatInput.trim();
     if (!trimmed || !settings || isBusy) {
@@ -410,6 +418,7 @@ function App() {
     void handleAssistantSend();
   }
 
+  /** 将编辑器切换为新建记录状态。 */
   function handleNewRecord(): void {
     startTransition(() => {
       setSelectedRecordId(null);
@@ -417,6 +426,7 @@ function App() {
     });
   }
 
+  /** 执行助手返回的跳转记录或筛选目录动作。 */
   function applyAssistantAction(action: AssistantAction): void {
     if (action.type === 'open-record') {
       startTransition(() => {
@@ -428,6 +438,7 @@ function App() {
     setSearchInput(action.query.text ?? '');
   }
 
+  /** 更新记录草稿中的单个字段。 */
   function updateDraft<K extends keyof RecordDraft>(key: K, value: RecordDraft[K]): void {
     setDraft((current) => ({
       ...current,
@@ -435,6 +446,7 @@ function App() {
     }));
   }
 
+  /** 解析用户输入的网址并同步协议与地址字段。 */
   function syncUrlInput(value: string): void {
     const match = value.trim().match(/^(https?):\/\/(.*)$/i);
     if (!match) {
@@ -449,6 +461,7 @@ function App() {
     }));
   }
 
+  /** 更新随机密钥生成器的单个选项。 */
   function updateGeneratorOption<K extends keyof GeneratorOptions>(key: K, value: GeneratorOptions[K]): void {
     setGeneratorOptions((current) => ({
       ...current,
@@ -456,6 +469,7 @@ function App() {
     }));
   }
 
+  /** 生成一条随机密钥并写入当前草稿。 */
   function handleGeneratePassword(): void {
     const generated = buildGeneratedPassword(generatorOptions);
 
@@ -474,6 +488,7 @@ function App() {
     window.electronAPI.showTip('success', '随机密钥已生成并写入内容区');
   }
 
+  /** 批量生成并保存默认数量的随机密钥。 */
   async function handleBatchGenerateAndSave(): Promise<void> {
     setIsBusy(true);
 
@@ -518,6 +533,7 @@ function App() {
     }
   }
 
+  /** 通过左侧密钥按钮回到完整密码目录。 */
   async function handleViewVault(): Promise<void> {
     setSearchInput('');
     const records = await refreshRecords('');
@@ -1430,6 +1446,7 @@ function renderInlineMarkdown(value: string, keyPrefix: string): ReactNode[] {
   return nodes;
 }
 
+/** 展示旧版安全状态或锁定提示的通用卡片。 */
 function SecurityCard(props: {
   title: string;
   description: string;
@@ -1447,6 +1464,7 @@ function SecurityCard(props: {
   );
 }
 
+/** 为表单控件提供统一标签和布局。 */
 function Field(props: {
   label: string;
   children: ReactNode;
@@ -1460,6 +1478,7 @@ function Field(props: {
   );
 }
 
+/** 按字符规则生成指定范围内的随机密钥。 */
 function buildGeneratedPassword(options: GeneratorOptions):
   | { ok: true; password: string; rules: PasswordRule[] }
   | { ok: false; message: string } {
@@ -1527,6 +1546,7 @@ function buildGeneratedPassword(options: GeneratorOptions):
   };
 }
 
+/** 将生成结果和当前草稿元数据组合成密码记录。 */
 function createGeneratedRecord(input: {
   draft: RecordDraft;
   password: string;
@@ -1562,6 +1582,7 @@ function createGeneratedRecord(input: {
   };
 }
 
+/** 将密码目录滚动到可见区域，方便批量操作后继续浏览。 */
 function scrollSidebarIntoView(sidebar: HTMLElement | null): void {
   sidebar?.scrollIntoView({
     behavior: 'smooth',
@@ -1569,6 +1590,7 @@ function scrollSidebarIntoView(sidebar: HTMLElement | null): void {
   });
 }
 
+/** 创建编辑器使用的空记录草稿。 */
 function createEmptyDraft(): RecordDraft {
   return {
     id: window.electronAPI.getUUID(),
@@ -1589,6 +1611,7 @@ function createEmptyDraft(): RecordDraft {
   };
 }
 
+/** 将主进程返回的记录转换为表单草稿。 */
 function recordToDraft(record: PasswordRecord): RecordDraft {
   const { protocol, address } = splitUrl(record.url);
   const minLength = Number(record.length?.minLength);
@@ -1615,6 +1638,7 @@ function recordToDraft(record: PasswordRecord): RecordDraft {
   };
 }
 
+/** 将表单草稿转换为保存接口使用的密码记录。 */
 function draftToRecord(draft: RecordDraft): PasswordRecord {
   return {
     id: draft.id,
@@ -1638,6 +1662,7 @@ function draftToRecord(draft: RecordDraft): PasswordRecord {
   };
 }
 
+/** 拆分带协议或不带协议的网址。 */
 function splitUrl(url: string): { protocol: UrlProtocol; address: string } {
   const match = url.trim().match(/^(https?):\/\/(.*)$/i);
   if (!match) {
@@ -1653,6 +1678,7 @@ function splitUrl(url: string): { protocol: UrlProtocol; address: string } {
   };
 }
 
+/** 组合协议和地址，并保留用户显式输入的其他协议。 */
 function buildUrl(protocol: UrlProtocol, address: string): string {
   const trimmed = address.trim();
   if (!trimmed) {
@@ -1666,6 +1692,7 @@ function buildUrl(protocol: UrlProtocol, address: string): string {
   return `${protocol}${trimmed}`;
 }
 
+/** 将 ISO 时间格式化为适合目录卡片显示的短时间。 */
 function formatTime(time: string): string {
   const parsed = Date.parse(time);
   if (Number.isNaN(parsed)) {

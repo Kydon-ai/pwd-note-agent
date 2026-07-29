@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { Notyf } from 'notyf';
 
+/** 在渲染进程展示统一的成功、警告或错误提示。 */
 function showNotyf(type: TipType, message: string): void {
   const notyf = new Notyf({
     duration: 1500,

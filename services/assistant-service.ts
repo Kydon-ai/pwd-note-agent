@@ -102,6 +102,7 @@ const TOOL_DEFINITIONS: ToolDefinition[] = [
 ];
 
 export class AssistantService {
+  /** 创建绑定到密码库服务的助手编排器。 */
   constructor(private readonly vaultService: VaultService) {}
 
   /**
@@ -232,6 +233,7 @@ export class AssistantService {
     };
   }
 
+  /** 根据抽象 Provider 名称调用对应的云端或本地流式适配器。 */
   private async callProvider(
     provider: AssistantProviderKind,
     settings: AppSettings,
@@ -245,6 +247,7 @@ export class AssistantService {
     return callOllamaProvider(settings, messages, onDelta);
   }
 
+  /** 调度一个模型工具调用到本地密码库能力，并返回模型可读结果。 */
   private async executeTool(
     toolCall: ToolCall,
   ): Promise<{ payload: Record<string, unknown>; summary: string }> {
@@ -333,6 +336,7 @@ export class AssistantService {
   }
 }
 
+/** 根据用户请求、首选配置和可用模型选择 Provider。 */
 function resolveProvider(requested: AssistantProviderKind, settings: AppSettings): AssistantProviderKind {
   if (requested === 'cloud' || requested === 'ollama') {
     return requested;
@@ -503,11 +507,12 @@ async function readCloudStream(
       }
       if (Array.isArray(delta.tool_calls)) {
         delta.tool_calls.forEach((raw: Record<string, any>, index: number) => {
-          const current = toolCalls.get(index) ?? { id: crypto.randomUUID(), name: '', arguments: '' };
+          const slot = typeof raw.index === 'number' ? raw.index : index;
+          const current = toolCalls.get(slot) ?? { id: crypto.randomUUID(), name: '', arguments: '' };
           if (typeof raw.id === 'string') current.id = raw.id;
           if (typeof raw.function?.name === 'string') current.name += raw.function.name;
           if (typeof raw.function?.arguments === 'string') current.arguments += raw.function.arguments;
-          toolCalls.set(index, current);
+          toolCalls.set(slot, current);
         });
       }
     });
@@ -584,6 +589,7 @@ function requireResponseBody(response: Response): ReadableStream<Uint8Array> {
   return response.body;
 }
 
+/** 将不同 Provider 的工具调用格式统一为内部 ToolCall。 */
 function normalizeToolCalls(rawToolCalls: unknown): ToolCall[] {
   if (!Array.isArray(rawToolCalls)) {
     return [];
@@ -614,6 +620,7 @@ function normalizeToolCalls(rawToolCalls: unknown): ToolCall[] {
     .filter((item): item is ToolCall => item !== null);
 }
 
+/** 将字符串或多模态文本数组规范化为纯文本。 */
 function normalizeMessageContent(content: unknown): string {
   if (typeof content === 'string') {
     return content;
@@ -629,6 +636,7 @@ function normalizeMessageContent(content: unknown): string {
   return '';
 }
 
+/** 解析模型工具参数，解析失败时返回空对象。 */
 function safeJsonParse(value: string): unknown {
   try {
     return JSON.parse(value);
@@ -637,10 +645,12 @@ function safeJsonParse(value: string): unknown {
   }
 }
 
+/** 拼接 Provider 基础地址与 API 路径。 */
 function joinUrl(baseUrl: string, pathName: string): string {
   return `${baseUrl.replace(/\/+$/, '')}${pathName}`;
 }
 
+/** 将工具执行轨迹转换为可点击的记录跳转和筛选动作。 */
 function toAssistantActions(state: {
   openRecords: Array<{ id: string; label: string }>;
   filters: Array<{ query: VaultQuery; label: string }>;
@@ -666,6 +676,7 @@ function toAssistantActions(state: {
   return actions;
 }
 
+/** 去除重复的助手动作，保持第一次出现的顺序。 */
 function uniqueActions(actions: AssistantAction[]): AssistantAction[] {
   const seen = new Set<string>();
 
@@ -684,6 +695,7 @@ function uniqueActions(actions: AssistantAction[]): AssistantAction[] {
   });
 }
 
+/** 判断值是否为非数组普通对象。 */
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

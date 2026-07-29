@@ -23,6 +23,7 @@ const assistantService = new AssistantService(vaultService);
 let mainWindow: BrowserWindow | null = null;
 let currentDataList: PasswordRecord[] = [];
 
+/** 创建主工作区窗口并初始化密码库。 */
 function createWindow(): void {
   vaultService.ensureReady();
   const { width, height } = screen.getPrimaryDisplay().workAreaSize;
@@ -42,6 +43,7 @@ function createWindow(): void {
   registerIPC();
 }
 
+/** 创建兼容旧版目录窗口。 */
 function createListWindow(_data: PasswordRecord[] | null): void {
   const listWin = new BrowserWindow({
     width: 760,
@@ -63,6 +65,7 @@ function createListWindow(_data: PasswordRecord[] | null): void {
   });
 }
 
+/** 创建兼容旧版记录编辑窗口。 */
 function createAddPasswordWindow(data: PasswordRecord | null): void {
   const addPwdWin = new BrowserWindow({
     width: 620,
@@ -85,6 +88,7 @@ function createAddPasswordWindow(data: PasswordRecord | null): void {
   });
 }
 
+/** 注册渲染进程所需的 IPC 读写、导入导出和助手通道。 */
 function registerIPC(): void {
   const isDev = !app.isPackaged;
 
@@ -130,7 +134,7 @@ function registerIPC(): void {
       vaultService.lock();
       return true;
     } catch (error) {
-      console.error('Error clearing store:', error);
+      logEvent('store reset failed', error);
       return false;
     }
   });
@@ -196,28 +200,16 @@ function registerIPC(): void {
 
       const raw = await fs.readFile(filePaths[0], 'utf8');
       const imported = parseImportedRecords(raw);
-      const current = new Map<string, StoredPasswordRecord>();
+      const plainRecords = imported
+        .filter((record): record is StoredPasswordRecord & { content: string } => typeof record.content === 'string')
+        .map((record) => {
+          const { secret: _secret, ...plainRecord } = record;
+          return plainRecord as PasswordRecord;
+        });
+      const encryptedRecords = imported.filter((record) => typeof record.content !== 'string' && Boolean(record.secret));
 
-      vaultService.getStoredRecords().forEach((record) => {
-        current.set(record.id, record);
-      });
-
-      imported.forEach((record) => {
-        const exists = current.get(record.id);
-
-        if (!exists) {
-          current.set(record.id, record);
-          return;
-        }
-
-        const nextTime = Date.parse(record.updateTime ?? record.createTime);
-        const prevTime = Date.parse(exists.updateTime ?? exists.createTime);
-        if (nextTime >= prevTime) {
-          current.set(record.id, record);
-        }
-      });
-
-      vaultService.replaceRecords(Array.from(current.values()));
+      vaultService.mergeDecryptedRecords(plainRecords);
+      mergeStoredRecords(encryptedRecords);
       logEvent(`legacy import completed: ${imported.length} records`);
       return true;
     } catch (error) {
@@ -345,6 +337,7 @@ function logEvent(message: string, error?: unknown): void {
   });
 }
 
+/** 解析旧版 JSON 导入文件并筛选可识别记录。 */
 function parseImportedRecords(raw: string): StoredPasswordRecord[] {
   const parsed = JSON.parse(raw) as unknown;
   if (Array.isArray(parsed)) {
@@ -364,6 +357,7 @@ function parseImportedRecords(raw: string): StoredPasswordRecord[] {
   throw new Error('导入文件格式不正确');
 }
 
+/** 将旧版导入对象规范化为存储模型。 */
 function normalizeImportedRecord(raw: unknown): StoredPasswordRecord | null {
   if (typeof raw !== 'object' || raw === null) {
     return null;

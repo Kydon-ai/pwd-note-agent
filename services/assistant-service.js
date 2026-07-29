@@ -62,6 +62,7 @@ const TOOL_DEFINITIONS = [
 ];
 class AssistantService {
     vaultService;
+    /** 创建绑定到密码库服务的助手编排器。 */
     constructor(vaultService) {
         this.vaultService = vaultService;
     }
@@ -174,12 +175,14 @@ class AssistantService {
             toolTrace,
         };
     }
+    /** 根据抽象 Provider 名称调用对应的云端或本地流式适配器。 */
     async callProvider(provider, settings, messages, onDelta) {
         if (provider === 'cloud') {
             return callCloudProvider(settings, messages, onDelta);
         }
         return callOllamaProvider(settings, messages, onDelta);
     }
+    /** 调度一个模型工具调用到本地密码库能力，并返回模型可读结果。 */
     async executeTool(toolCall) {
         if (toolCall.name === 'vault_search_records') {
             const query = {
@@ -256,6 +259,7 @@ class AssistantService {
     }
 }
 exports.AssistantService = AssistantService;
+/** 根据用户请求、首选配置和可用模型选择 Provider。 */
 function resolveProvider(requested, settings) {
     if (requested === 'cloud' || requested === 'ollama') {
         return requested;
@@ -397,14 +401,15 @@ async function readCloudStream(response, onDelta, fallbackModel) {
             }
             if (Array.isArray(delta.tool_calls)) {
                 delta.tool_calls.forEach((raw, index) => {
-                    const current = toolCalls.get(index) ?? { id: node_crypto_1.default.randomUUID(), name: '', arguments: '' };
+                    const slot = typeof raw.index === 'number' ? raw.index : index;
+                    const current = toolCalls.get(slot) ?? { id: node_crypto_1.default.randomUUID(), name: '', arguments: '' };
                     if (typeof raw.id === 'string')
                         current.id = raw.id;
                     if (typeof raw.function?.name === 'string')
                         current.name += raw.function.name;
                     if (typeof raw.function?.arguments === 'string')
                         current.arguments += raw.function.arguments;
-                    toolCalls.set(index, current);
+                    toolCalls.set(slot, current);
                 });
             }
         });
@@ -470,6 +475,7 @@ function requireResponseBody(response) {
     }
     return response.body;
 }
+/** 将不同 Provider 的工具调用格式统一为内部 ToolCall。 */
 function normalizeToolCalls(rawToolCalls) {
     if (!Array.isArray(rawToolCalls)) {
         return [];
@@ -495,6 +501,7 @@ function normalizeToolCalls(rawToolCalls) {
     })
         .filter((item) => item !== null);
 }
+/** 将字符串或多模态文本数组规范化为纯文本。 */
 function normalizeMessageContent(content) {
     if (typeof content === 'string') {
         return content;
@@ -507,6 +514,7 @@ function normalizeMessageContent(content) {
     }
     return '';
 }
+/** 解析模型工具参数，解析失败时返回空对象。 */
 function safeJsonParse(value) {
     try {
         return JSON.parse(value);
@@ -515,9 +523,11 @@ function safeJsonParse(value) {
         return {};
     }
 }
+/** 拼接 Provider 基础地址与 API 路径。 */
 function joinUrl(baseUrl, pathName) {
     return `${baseUrl.replace(/\/+$/, '')}${pathName}`;
 }
+/** 将工具执行轨迹转换为可点击的记录跳转和筛选动作。 */
 function toAssistantActions(state) {
     const actions = [];
     state.openRecords.slice(0, 6).forEach((record) => {
@@ -536,6 +546,7 @@ function toAssistantActions(state) {
     });
     return actions;
 }
+/** 去除重复的助手动作，保持第一次出现的顺序。 */
 function uniqueActions(actions) {
     const seen = new Set();
     return actions.filter((action) => {
@@ -549,6 +560,7 @@ function uniqueActions(actions) {
         return true;
     });
 }
+/** 判断值是否为非数组普通对象。 */
 function isPlainObject(value) {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

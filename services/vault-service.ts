@@ -45,10 +45,27 @@ const DEFAULT_APP_SETTINGS: AppSettings = {
 export class VaultService {
   private sessionKey: Buffer | null = null;
 
+  /** 创建绑定到 electron-store 的密码库服务实例。 */
   constructor(private readonly store: Store<StoredAppState>) {}
 
+  /** 初始化系统库密钥、盐值，并迁移旧版明文记录。 */
   ensureReady(): void {
     const settings = this.getSettings();
+
+    if (settings.security && !settings.security.salt) {
+      const salt = crypto.randomBytes(16).toString('hex');
+      settings.security.salt = salt;
+      const rawSettings = this.store.get('appSettings');
+      if (isRecord(rawSettings) && isRecord(rawSettings.security)) {
+        this.store.set('appSettings', {
+          ...rawSettings,
+          security: {
+            ...rawSettings.security,
+            salt,
+          },
+        });
+      }
+    }
 
     if (!settings.security) {
       const keyVersion = Date.now();
@@ -89,6 +106,7 @@ export class VaultService {
     }
   }
 
+  /** 返回当前密码库锁定状态、记录数量和 Provider 配置状态。 */
   getStatus(): VaultStatus {
     this.ensureReady();
     const settings = this.getSettings();
@@ -115,11 +133,13 @@ export class VaultService {
     };
   }
 
+  /** 读取并规范化应用配置，同时按会话密钥解密 API Key。 */
   getSettings(): AppSettings {
     const raw = this.store.get('appSettings');
     return normalizeAppSettings(raw, this.sessionKey);
   }
 
+  /** 保存配置并将云端 API Key 以本地会话密钥加密落盘。 */
   saveSettings(next: AppSettings): AppSettings {
     if (next.security?.mode === 'system' && !next.security.wrappedKey && this.sessionKey) {
       next = {
@@ -135,23 +155,27 @@ export class VaultService {
     return normalized;
   }
 
+  /** 保留旧版主密码接口，当前系统模式由操作系统安全存储托管。 */
   async setupMasterPassword(passphrase: string): Promise<boolean> {
     this.ensureReady();
     return true;
   }
 
+  /** 保留旧版解锁接口，并确保系统保护的库密钥已载入。 */
   async unlock(passphrase: string): Promise<boolean> {
     void passphrase;
     this.ensureReady();
     return true;
   }
 
+  /** 清除当前会话密钥；系统模式随后会按设计自动重新解锁。 */
   lock(): boolean {
     this.sessionKey = null;
     this.ensureReady();
     return true;
   }
 
+  /** 按文本、标签和数量限制查询不含密钥明文的记录摘要。 */
   listRecordSummaries(query?: VaultQuery): VaultRecordSummary[] {
     this.ensureReady();
     const text = query?.text?.trim().toLowerCase() ?? '';
@@ -182,6 +206,7 @@ export class VaultService {
       .slice(0, limit);
   }
 
+  /** 根据 ID 读取并解密单条记录供本地编辑器使用。 */
   getRecordById(id: string): PasswordRecord | null {
     this.ensureReady();
     const record = this.getStoredRecords().find((item) => item.id === id);
@@ -192,11 +217,13 @@ export class VaultService {
     return normalizePasswordRecord(this.decryptStoredRecord(record));
   }
 
+  /** 按更新时间返回全部本地解密记录。 */
   getDecryptedRecords(): PasswordRecord[] {
     this.ensureReady();
     return sortStoredRecords(this.getStoredRecords()).map((record) => normalizePasswordRecord(this.decryptStoredRecord(record)));
   }
 
+  /** 读取磁盘中的加密记录集合，不改变原始数据。 */
   getStoredRecords(): StoredPasswordRecord[] {
     return this.store.get('pwdRecords', [] as StoredPasswordRecord[]);
   }
@@ -215,6 +242,10 @@ export class VaultService {
 
     this.ensureReady();
     const selectedAlgorithm: VaultEncryptionAlgorithm = algorithm === 'chacha20-poly1305' ? algorithm : 'aes-256-gcm';
+    const records = this.getDecryptedRecords();
+    if (records.some((record) => record.secretStatus === 'unavailable')) {
+      throw new Error('当前密码库包含无法解密的记录，请先修复后再导出');
+    }
     const salt = crypto.randomBytes(16);
     const iv = crypto.randomBytes(12);
     const key = await deriveKey(password, salt.toString('hex'));
@@ -222,7 +253,7 @@ export class VaultService {
     const plaintext = Buffer.from(JSON.stringify({
       version: 3,
       exportedAt: new Date().toISOString(),
-      records: this.getDecryptedRecords(),
+      records,
     }), 'utf8');
     const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
 
@@ -357,6 +388,7 @@ export class VaultService {
     return crypto.createHmac('sha256', Buffer.from(salt, 'hex')).update(record.content, 'utf8').digest('hex');
   }
 
+  /** 新增一条记录并使用当前库密钥加密其密钥内容。 */
   addRecord(record: PasswordRecord): boolean {
     this.ensureReady();
     const list = this.getStoredRecords();
@@ -375,6 +407,7 @@ export class VaultService {
     return true;
   }
 
+  /** 更新已存在记录，并刷新修改时间和密文。 */
   modifyRecord(record: PasswordRecord): boolean {
     this.ensureReady();
     const list = this.getStoredRecords();
@@ -393,6 +426,7 @@ export class VaultService {
     return true;
   }
 
+  /** 统一处理新建与更新，返回写入后的规范化记录。 */
   saveRecord(record: PasswordRecord): PasswordRecord {
     this.ensureReady();
     const normalized = normalizePasswordRecord(record);
@@ -422,6 +456,7 @@ export class VaultService {
     return nextRecord;
   }
 
+  /** 按记录 ID 删除密码库条目。 */
   deleteRecordById(id: string): boolean {
     const list = this.getStoredRecords();
     const nextList = list.filter((item) => item.id !== id);
@@ -434,10 +469,12 @@ export class VaultService {
     return true;
   }
 
+  /** 按记录对象 ID 删除密码库条目。 */
   deleteRecord(record: PasswordRecord): boolean {
     return this.deleteRecordById(record.id);
   }
 
+  /** 返回兼容旧页面的本地明文视图，不返回存储层密文结构。 */
   getVisibleStore(): { pwdRecords: PasswordRecord[]; appSettings: AppSettings } {
     this.ensureReady();
     return {
@@ -446,14 +483,17 @@ export class VaultService {
     };
   }
 
+  /** 替换兼容旧导入流程使用的存储层记录集合。 */
   replaceRecords(records: StoredPasswordRecord[]): void {
     this.store.set('pwdRecords', sortStoredRecords(records));
   }
 
+  /** 根据密钥内容检测字符规则，供旧页面复用。 */
   detectPasswordRules(content: string): PasswordRule[] {
     return detectPasswordRules(content);
   }
 
+  /** 将旧版明文记录一次性迁移为当前 AES-GCM 密文。 */
   private migrateLegacyRecords(): void {
     if (!this.getSettings().security || !this.sessionKey) {
       return;
@@ -479,6 +519,7 @@ export class VaultService {
     }
   }
 
+  /** 构造不含明文 content 的存储记录。 */
   private encryptRecord(record: PasswordRecord): StoredPasswordRecord {
     const baseRecord: StoredPasswordRecord = {
       id: record.id,
@@ -520,6 +561,7 @@ export class VaultService {
     };
   }
 
+  /** 解密存储记录；失败时保留元数据并返回可解释的不可用状态。 */
   private decryptStoredRecord(record: StoredPasswordRecord): PasswordRecord {
     if (record.secret) {
       const key = this.requireSessionKey();
@@ -565,6 +607,7 @@ export class VaultService {
     };
   }
 
+  /** 获取当前库密钥，锁定状态下抛出明确错误。 */
   private requireSessionKey(): Buffer {
     if (!this.sessionKey) {
       throw new Error('Vault is locked');
@@ -646,6 +689,7 @@ function normalizeImportedPasswordRecord(raw: unknown): PasswordRecord | null {
   };
 }
 
+/** 使用 scrypt 从导出密码和随机盐派生 256 位密钥。 */
 async function deriveKey(passphrase: string, salt: string): Promise<Buffer> {
   return new Promise<Buffer>((resolve, reject) => {
     crypto.scrypt(passphrase, Buffer.from(salt, 'hex'), 32, (error, key) => {
@@ -659,6 +703,7 @@ async function deriveKey(passphrase: string, salt: string): Promise<Buffer> {
   });
 }
 
+/** 将任意版本的配置数据补齐为当前应用配置模型。 */
 function normalizeAppSettings(raw: unknown, sessionKey: Buffer | null): AppSettings {
   const current = isRecord(raw) ? raw : {};
   const currentAssistant = isRecord(current.assistant) ? current.assistant : {};
@@ -737,6 +782,7 @@ function normalizeAppSettings(raw: unknown, sessionKey: Buffer | null): AppSetti
   };
 }
 
+/** 生成适合 electron-store 保存的配置对象并加密 API Key。 */
 function serializeSettingsForStore(settings: AppSettings, sessionKey: Buffer | null): Record<string, unknown> {
   const apiKeyPayload =
     settings.security && sessionKey && settings.assistant.cloud.apiKey
@@ -756,6 +802,7 @@ function serializeSettingsForStore(settings: AppSettings, sessionKey: Buffer | n
   };
 }
 
+/** 清理记录字段、补齐默认值并根据内容重新计算规则。 */
 function normalizePasswordRecord(record: PasswordRecord): PasswordRecord {
   const content = String(record.content ?? '');
 
@@ -781,6 +828,7 @@ function normalizePasswordRecord(record: PasswordRecord): PasswordRecord {
   };
 }
 
+/** 检测大写、小写、数字和符号字符规则。 */
 function detectPasswordRules(content: string): PasswordRule[] {
   const rules: PasswordRule[] = [];
 
@@ -800,6 +848,7 @@ function detectPasswordRules(content: string): PasswordRule[] {
   return rules.length > 0 ? rules : ['custom'];
 }
 
+/** 将存储记录转换为不含密钥内容的目录摘要。 */
 function toSummary(record: StoredPasswordRecord): VaultRecordSummary {
   return {
     id: record.id,
@@ -819,6 +868,7 @@ function toSummary(record: StoredPasswordRecord): VaultRecordSummary {
   };
 }
 
+/** 按账户、网址或标签推导稳定的记录标题。 */
 function buildRecordTitle(record: Pick<StoredPasswordRecord, 'account' | 'url' | 'tags'>): string {
   if (record.account) {
     return record.account;
@@ -835,10 +885,12 @@ function buildRecordTitle(record: Pick<StoredPasswordRecord, 'account' | 'url' |
   return '未命名密钥';
 }
 
+/** 清理标签空白并去重，保持用户输入顺序。 */
 function uniqueTags(tags: string[]): string[] {
   return Array.from(new Set(tags.map((tag) => tag.trim()).filter(Boolean)));
 }
 
+/** 按更新时间倒序复制排序，避免修改原始数组。 */
 function sortStoredRecords(records: StoredPasswordRecord[]): StoredPasswordRecord[] {
   return [...records].sort((left, right) => {
     const leftTime = Date.parse(left.updateTime ?? left.createTime);
@@ -847,6 +899,7 @@ function sortStoredRecords(records: StoredPasswordRecord[]): StoredPasswordRecor
   });
 }
 
+/** 使用 AES-GCM 加密配置中的短敏感字段。 */
 function encryptInlineSecret(content: string, keyVersion: number, key: Buffer) {
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
@@ -862,6 +915,7 @@ function encryptInlineSecret(content: string, keyVersion: number, key: Buffer) {
   };
 }
 
+/** 尝试解密配置中的短敏感字段，格式或认证失败时返回 null。 */
 function decryptInlineSecret(raw: unknown, key: Buffer | null): string | null {
   if (!isRecord(raw) || !key) {
     return null;
@@ -888,6 +942,7 @@ function decryptInlineSecret(raw: unknown, key: Buffer | null): string | null {
   }
 }
 
+/** 生成旧密钥版本无法解密时展示给用户的诊断信息。 */
 function buildSecretUnavailableMessage(secretKeyVersion: number | null, currentKeyVersion: number | null): string {
   if (secretKeyVersion && currentKeyVersion && secretKeyVersion !== currentKeyVersion) {
     return `这条记录使用旧的本地密钥版本 ${secretKeyVersion} 加密，当前应用只持有版本 ${currentKeyVersion}。原密钥内容暂时无法解密，请从旧配置或备份恢复，或手动录入新的密钥后再保存。`;
@@ -896,6 +951,7 @@ function buildSecretUnavailableMessage(secretKeyVersion: number | null, currentK
   return '这条记录的密钥内容暂时无法从本地解密。请从旧配置或备份恢复，或手动录入新的密钥后再保存。';
 }
 
+/** 将未知安全模式收敛到当前支持的模式集合。 */
 function normalizeProtectionMode(mode: string): VaultProtectionMode {
   if (mode === 'system' || mode === 'master' || mode === 'none') {
     return mode;
@@ -904,6 +960,7 @@ function normalizeProtectionMode(mode: string): VaultProtectionMode {
   return 'system';
 }
 
+/** 使用 Electron safeStorage 包装本地密码库主密钥。 */
 function wrapSystemKey(key: Buffer): string {
   if (!safeStorage.isEncryptionAvailable()) {
     throw new Error('当前系统不支持安全存储，请先启用系统级安全存储能力');
@@ -912,6 +969,7 @@ function wrapSystemKey(key: Buffer): string {
   return safeStorage.encryptString(key.toString('base64')).toString('base64');
 }
 
+/** 从 Electron safeStorage 解包本地密码库主密钥。 */
 function unwrapSystemKey(wrappedKey: string | undefined): Buffer {
   if (!wrappedKey) {
     throw new Error('缺少系统保护的库密钥');
@@ -925,6 +983,7 @@ function unwrapSystemKey(wrappedKey: string | undefined): Buffer {
   return Buffer.from(decrypted, 'base64');
 }
 
+/** 判断未知值是否为可读取属性的普通对象。 */
 function isRecord(value: unknown): value is Record<string, any> {
   return typeof value === 'object' && value !== null;
 }
