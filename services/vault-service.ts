@@ -276,6 +276,10 @@ export class VaultService {
    * 返回值: 经过结构校验的记录数组。
    */
   async decryptEncryptedExport(raw: string, password: string): Promise<PasswordRecord[]> {
+    if (!password) {
+      throw new Error('导入密码不能为空');
+    }
+
     const payload = JSON.parse(raw) as Record<string, unknown>;
     if (payload.format !== 'pwd-note-vault' || payload.kdf !== 'scrypt') {
       throw new Error('不是受支持的 Pwd Note 加密导出文件');

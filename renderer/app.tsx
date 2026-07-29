@@ -684,7 +684,7 @@ function App() {
                   </div>
                   <p>{record.preview}</p>
                   <div className="tag-row">
-                    {record.tags.slice(0, 3).map((tag) => (
+                    {record.tags.map((tag) => (
                       <span key={tag} className="tag-pill">
                         {tag}
                       </span>
