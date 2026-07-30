@@ -219,6 +219,16 @@ button:disabled { cursor: not-allowed; opacity: 0.5; transform: none !important;
 .modal-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 20px; background: rgba(17, 17, 17, 0.45); }
 .settings-dialog { width: min(980px, 100%); max-height: 90vh; overflow: auto; }
 .icon-button { width: 36px; height: 36px; padding: 0; color: var(--black); background: var(--white); font-size: 1.3rem; line-height: 1; }
+.confirm-backdrop { z-index: 60; background: rgba(17, 17, 17, 0.58); }
+.confirm-dialog { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 14px; width: min(460px, 100%); padding: 22px; border-top: 4px solid var(--red); }
+.confirm-dialog-mark { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; color: var(--white); background: var(--red); font-size: 1.35rem; font-weight: 800; }
+.confirm-dialog-content { min-width: 0; }
+.confirm-dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.confirm-dialog-head h2 { margin: 0; color: var(--black); font-size: 1.2rem; }
+.confirm-dialog-message { margin: 18px 0 6px; color: var(--black); font-weight: 700; line-height: 1.55; }
+.confirm-dialog-detail { margin: 0; color: var(--gray); line-height: 1.5; }
+.confirm-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+.confirm-danger-button { background: var(--red); border-color: var(--red); }
 .settings-grid { margin-top: 14px; }
 .settings-column { display: grid; gap: 12px; }
 .settings-wide { grid-column: 1 / -1; }

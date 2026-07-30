@@ -41,6 +41,10 @@ interface UiChatMessage extends AssistantChatMessage {
   model?: string;
 }
 
+interface ConfirmDialogState extends ConfirmMessage {
+  resolve: (confirmed: boolean) => void;
+}
+
 const ASSISTANT_GREETING = '可以直接问我密码库里的记录，我会先理解目录和标签，再给出可执行的建议。';
 
 /** 创建一条新的助手欢迎消息，避免不同会话共享同一个消息对象。 */
@@ -74,6 +78,7 @@ function App() {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [settingsDraft, setSettingsDraft] = useState<AppSettings | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [isAssistantOpen, setIsAssistantOpen] = useState(false);
   const [recordSummaries, setRecordSummaries] = useState<VaultRecordSummary[]>([]);
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
@@ -367,6 +372,20 @@ function App() {
     };
   }, [isUnlocked, selectedRecordId]);
 
+  /** 打开应用内确认弹窗，避免使用系统原生对话框。 */
+  function requestConfirmation(message: ConfirmMessage): Promise<boolean> {
+    return new Promise((resolve) => {
+      setConfirmDialog({ ...message, resolve });
+    });
+  }
+
+  /** 关闭应用内确认弹窗并返回用户的选择。 */
+  function resolveConfirmDialog(confirmed: boolean): void {
+    const current = confirmDialog;
+    setConfirmDialog(null);
+    current?.resolve(confirmed);
+  }
+
   /** 保存当前记录并刷新目录。 */
   async function handleSaveRecord(): Promise<void> {
     if (!draft.content.trim()) {
@@ -399,7 +418,7 @@ function App() {
       return;
     }
 
-    const confirmed = await window.electronAPI.showConfirm({
+    const confirmed = await requestConfirmation({
       title: '删除密钥',
       message: '确定要删除当前记录吗？',
       detail: '删除后无法恢复。',
@@ -1076,7 +1095,7 @@ function App() {
             <section className="assistant-panel panel">
               <div className="panel-head assistant-head">
                 <div>
-                  <p className="eyebrow">Embedded MCP Assistant</p>
+                  {/* <p className="eyebrow">Embedded MCP Assistant</p> */}
                   <h2>密码助手</h2>
                 </div>
                 <div className="assistant-head-actions">
@@ -1276,7 +1295,7 @@ function App() {
                   </button>
                 </div>
               </div>
-              <code className="format-hint">PWD-NOTE-BATCH/1 · account: GitHub · content: token · tags: work,cloud · ---</code>
+              {/* <code className="format-hint">PWD-NOTE-BATCH/1 · account: GitHub · content: token · tags: work,cloud · ---</code> */}
             </section>
 
             <div className="settings-grid">
@@ -1516,6 +1535,48 @@ function App() {
               <button type="button" className="ghost-button" onClick={() => setShowSettings(false)}>
                 关闭
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmDialog && (
+        <div className="modal-backdrop confirm-backdrop" role="presentation" onClick={() => resolveConfirmDialog(false)}>
+          <div
+            className="confirm-dialog panel"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="confirm-dialog-title"
+            tabIndex={-1}
+            autoFocus
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                resolveConfirmDialog(false);
+              }
+            }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="confirm-dialog-mark" aria-hidden="true">!</div>
+            <div className="confirm-dialog-content">
+              <div className="confirm-dialog-head">
+                <div>
+                  <p className="eyebrow">Confirm Action</p>
+                  <h2 id="confirm-dialog-title">{confirmDialog.title ?? '确认操作'}</h2>
+                </div>
+                <button type="button" className="icon-button" onClick={() => resolveConfirmDialog(false)} aria-label="关闭确认弹窗">
+                  ×
+                </button>
+              </div>
+              <p className="confirm-dialog-message">{confirmDialog.message ?? '确定要继续吗？'}</p>
+              {confirmDialog.detail && <p className="confirm-dialog-detail">{confirmDialog.detail}</p>}
+              <div className="confirm-dialog-actions">
+                <button type="button" className="ghost-button" onClick={() => resolveConfirmDialog(false)}>
+                  取消
+                </button>
+                <button type="button" className="primary-button confirm-danger-button" onClick={() => resolveConfirmDialog(true)}>
+                  确认
+                </button>
+              </div>
             </div>
           </div>
         </div>
