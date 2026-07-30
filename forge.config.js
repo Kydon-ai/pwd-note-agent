@@ -1,8 +1,7 @@
 module.exports = {
   packagerConfig: {
     name: 'Pwd Note',
-    // 暂时移除icon设置以解决打包问题
-    // icon: 'assets/icon/pwd_note.png',
+    icon: 'assets/icon/pwd_note.ico',
     asar: true,
     overwrite: true,
     ignore: [
@@ -22,8 +21,7 @@ module.exports = {
         authors: 'Kydon',
         description: 'Pwd Note密码记事本',
         setupExe: 'PwdNoteSetup.exe',
-        // 暂时移除setupIcon设置以解决打包问题
-        // setupIcon: 'assets/icon/pwd_note.png',
+        setupIcon: 'assets/icon/pwd_note.ico',
       },
     },
     {

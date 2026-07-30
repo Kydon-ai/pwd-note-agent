@@ -95,6 +95,7 @@ function App() {
   const [isVaultDirectoryVisible, setIsVaultDirectoryVisible] = useState(true);
   const [assistantSessions, setAssistantSessions] = useState<AssistantSession[]>([]);
   const [currentAssistantSessionId, setCurrentAssistantSessionId] = useState<string | null>(null);
+  const [assistantView, setAssistantView] = useState<'chat' | 'history'>('chat');
   const [chatMessages, setChatMessages] = useState<UiChatMessage[]>([
     {
       id: window.electronAPI.getUUID(),
@@ -514,6 +515,7 @@ function App() {
     setCurrentAssistantSessionId(sessionId);
     setChatMessages([createAssistantGreeting()]);
     setChatInput('');
+    setAssistantView('chat');
     setIsAssistantOpen(true);
   }
 
@@ -527,6 +529,7 @@ function App() {
     setCurrentAssistantSessionId(session.id);
     setChatMessages(sessionMessagesToUi(session.messages));
     setChatInput('');
+    setAssistantView('chat');
     setIsAssistantOpen(true);
   }
 
@@ -1098,7 +1101,29 @@ function App() {
                 </div>
               </div>
 
-              <section className="assistant-session-card">
+              <div className="assistant-tabs" role="tablist" aria-label="助手视图">
+                <button
+                  type="button"
+                  role="tab"
+                  className={assistantView === 'chat' ? 'assistant-tab active' : 'assistant-tab'}
+                  aria-selected={assistantView === 'chat'}
+                  onClick={() => setAssistantView('chat')}
+                >
+                  当前聊天
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  className={assistantView === 'history' ? 'assistant-tab active' : 'assistant-tab'}
+                  aria-selected={assistantView === 'history'}
+                  onClick={() => setAssistantView('history')}
+                >
+                  会话历史
+                  <span className="tab-count">{assistantSessions.length}</span>
+                </button>
+              </div>
+
+              {assistantView === 'history' && <section className="assistant-session-card">
                 <div className="assistant-session-head">
                   <div>
                     <p className="eyebrow">Conversation History</p>
@@ -1123,8 +1148,10 @@ function App() {
                   ))}
                   {assistantSessions.length === 0 && <span className="session-empty">发送第一条消息后，会话会自动记录在这里。</span>}
                 </div>
-              </section>
+              </section>}
 
+              {assistantView === 'chat' && (
+              <div className="assistant-chat-view">
               <div className="chat-scroll">
                 {chatMessages.map((message) => (
                   <article
@@ -1176,6 +1203,8 @@ function App() {
                   发送给助手
                 </button>
               </div>
+              </div>
+              )}
             </section>
           )}
           </div>

@@ -23,6 +23,7 @@ const assistantService = new AssistantService(vaultService);
 
 let mainWindow: BrowserWindow | null = null;
 let currentDataList: PasswordRecord[] = [];
+const APP_ICON_PATH = path.join(__dirname, 'assets', 'icon', 'pwd_note.ico');
 
 /** 创建主工作区窗口并初始化密码库。 */
 function createWindow(): void {
@@ -30,6 +31,8 @@ function createWindow(): void {
   const { width, height } = screen.getPrimaryDisplay().workAreaSize;
 
   mainWindow = new BrowserWindow({
+    title: '密码工作台',
+    icon: APP_ICON_PATH,
     width: Math.min(1440, width),
     height: Math.min(920, height),
     minWidth: 1024,
@@ -47,6 +50,8 @@ function createWindow(): void {
 /** 创建兼容旧版目录窗口。 */
 function createListWindow(_data: PasswordRecord[] | null): void {
   const listWin = new BrowserWindow({
+    title: '密钥目录',
+    icon: APP_ICON_PATH,
     width: 760,
     height: 860,
     parent: BrowserWindow.getFocusedWindow() ?? undefined,
@@ -69,6 +74,8 @@ function createListWindow(_data: PasswordRecord[] | null): void {
 /** 创建兼容旧版记录编辑窗口。 */
 function createAddPasswordWindow(data: PasswordRecord | null): void {
   const addPwdWin = new BrowserWindow({
+    title: '编辑密钥',
+    icon: APP_ICON_PATH,
     width: 620,
     height: 820,
     parent: BrowserWindow.getFocusedWindow() ?? undefined,

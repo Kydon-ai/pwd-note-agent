@@ -157,8 +157,16 @@ button:disabled { cursor: not-allowed; opacity: 0.5; transform: none !important;
 .generator-rule input, .toggle-line input { width: 18px; height: 18px; accent-color: var(--blue); }
 .detail-side-grid { margin-top: 12px; }
 
-.assistant-panel { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.assistant-panel { display: grid; grid-template-rows: auto auto minmax(0, 1fr); }
+.assistant-tabs { display: flex; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.assistant-tab { display: inline-flex; align-items: center; gap: 6px; padding: 8px 10px; border: 1px solid transparent; background: var(--white); color: var(--gray); font-weight: 700; cursor: pointer; }
+.assistant-tab:hover { color: var(--black); border-color: var(--line); }
+.assistant-tab.active { color: var(--blue); border-color: var(--blue); background: var(--gray-light); }
+.tab-count { min-width: 20px; padding: 2px 5px; border-radius: 10px; background: var(--blue); color: var(--white); font-size: 11px; text-align: center; }
 .assistant-session-card { display: grid; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.assistant-session-card { min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
+.assistant-session-card .session-list { max-height: none; min-height: 0; }
+.assistant-chat-view { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
 .assistant-session-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .assistant-session-head h3 { margin: 2px 0 0; font-size: 15px; }
 .session-list { display: grid; gap: 6px; max-height: 132px; overflow-y: auto; padding-right: 2px; }
@@ -173,7 +181,7 @@ button:disabled { cursor: not-allowed; opacity: 0.5; transform: none !important;
 .assistant-collapse-button { background: var(--white); }
 .assistant-reveal-button { position: fixed; right: 18px; top: 50%; z-index: 30; padding: 11px 14px; color: var(--white); background: var(--blue); border: 1px solid var(--blue); box-shadow: var(--shadow); transition: transform 140ms ease; }
 .assistant-reveal-button:hover { transform: translateY(-2px); }
-.chat-scroll { max-height: calc(100vh - 290px); padding-right: 2px; }
+.chat-scroll { max-height: none; padding-right: 2px; }
 .chat-bubble { padding: 13px 14px; border: 1px solid var(--line); border-radius: 5px; }
 .assistant-bubble { background: var(--white); }
 .user-bubble { background: var(--gray-light); border-color: var(--blue); }
