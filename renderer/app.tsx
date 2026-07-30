@@ -76,6 +76,26 @@ function sessionMessagesToUi(messages: AssistantSessionMessage[]): UiChatMessage
   }));
 }
 
+/** 将文本写入系统剪贴板，并为 Electron 环境保留兼容性降级方案。 */
+async function copyTextToClipboard(value: string): Promise<void> {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(value);
+    return;
+  }
+
+  const textarea = document.createElement('textarea');
+  textarea.value = value;
+  textarea.style.position = 'fixed';
+  textarea.style.opacity = '0';
+  document.body.appendChild(textarea);
+  textarea.select();
+  const copied = document.execCommand('copy');
+  textarea.remove();
+  if (!copied) {
+    throw new Error('浏览器拒绝了剪贴板写入');
+  }
+}
+
 const rootElement = document.getElementById('root');
 
 if (!rootElement) {
@@ -93,6 +113,7 @@ function App() {
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [showBatchImportModal, setShowBatchImportModal] = useState(false);
   const [batchImportText, setBatchImportText] = useState('');
+  const [isSecretVisible, setIsSecretVisible] = useState(false);
   const [isAssistantOpen, setIsAssistantOpen] = useState(false);
   const [recordSummaries, setRecordSummaries] = useState<VaultRecordSummary[]>([]);
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
@@ -316,6 +337,10 @@ function App() {
 
     return unsubscribe;
   }, []);
+
+  useEffect(() => {
+    setIsSecretVisible(false);
+  }, [selectedRecordId]);
 
   useEffect(() => {
     if (!isUnlocked) {
@@ -795,24 +820,25 @@ function App() {
   /** 将批量导入模板复制到系统剪贴板。 */
   async function handleCopyBatchTemplate(): Promise<void> {
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(BATCH_IMPORT_TEMPLATE);
-      } else {
-        const textarea = document.createElement('textarea');
-        textarea.value = BATCH_IMPORT_TEMPLATE;
-        textarea.style.position = 'fixed';
-        textarea.style.opacity = '0';
-        document.body.appendChild(textarea);
-        textarea.select();
-        const copied = document.execCommand('copy');
-        textarea.remove();
-        if (!copied) {
-          throw new Error('浏览器拒绝了剪贴板写入');
-        }
-      }
+      await copyTextToClipboard(BATCH_IMPORT_TEMPLATE);
       window.electronAPI.showTip('success', '批量导入模板已复制');
     } catch (error) {
       window.electronAPI.showTip('error', error instanceof Error ? error.message : '复制模板失败');
+    }
+  }
+
+  /** 将当前可用密钥复制到系统剪贴板。 */
+  async function handleCopySecret(): Promise<void> {
+    if (!draft.content.trim() || hasUnavailableSecret) {
+      window.electronAPI.showTip('warn', '当前没有可复制的密钥内容');
+      return;
+    }
+
+    try {
+      await copyTextToClipboard(draft.content);
+      window.electronAPI.showTip('success', '密钥已复制到剪贴板');
+    } catch (error) {
+      window.electronAPI.showTip('error', error instanceof Error ? error.message : '复制密钥失败');
     }
   }
 
@@ -962,13 +988,24 @@ function App() {
                     </Field>
 
                     <Field label="密钥内容" full>
-                      <textarea
-                        className="content-textarea"
-                        value={draft.content}
-                        onChange={(event) => updateDraft('content', event.currentTarget.value)}
-                        rows={3}
-                        placeholder="输入密码、Token、API Key 或其他密钥内容"
-                      />
+                      <div className="secret-field">
+                        <input
+                          className="secret-input"
+                          type={isSecretVisible ? 'text' : 'password'}
+                          value={draft.content}
+                          onChange={(event) => updateDraft('content', event.currentTarget.value)}
+                          placeholder="输入密码、Token、API Key 或其他密钥内容"
+                          autoComplete="new-password"
+                        />
+                        <div className="secret-actions">
+                          <button type="button" className="ghost-button secret-action-button" onClick={() => setIsSecretVisible((visible) => !visible)}>
+                            {isSecretVisible ? '隐藏' : '查看'}
+                          </button>
+                          <button type="button" className="ghost-button secret-action-button" onClick={() => void handleCopySecret()}>
+                            复制
+                          </button>
+                        </div>
+                      </div>
                     </Field>
 
                     <Field label="使用网址" full>
