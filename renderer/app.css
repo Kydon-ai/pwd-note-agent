@@ -169,7 +169,7 @@ button:disabled { cursor: not-allowed; opacity: 0.5; transform: none !important;
 .assistant-chat-view { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
 .assistant-session-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .assistant-session-head h3 { margin: 2px 0 0; font-size: 15px; }
-.session-list { display: grid; gap: 6px; max-height: 132px; overflow-y: auto; padding-right: 2px; }
+.session-list { display: grid; align-content: start; grid-auto-rows: max-content; gap: 6px; max-height: 132px; overflow-y: auto; padding-right: 2px; }
 .session-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); background: var(--white); color: var(--black); text-align: left; cursor: pointer; }
 .session-item strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-item span { flex: 0 0 auto; color: var(--gray); font-size: 11px; }
