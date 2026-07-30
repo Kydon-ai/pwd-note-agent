@@ -72,6 +72,7 @@ function App() {
   const [chatInput, setChatInput] = useState('');
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
   const [vaultAlgorithm, setVaultAlgorithm] = useState<VaultEncryptionAlgorithm>('aes-256-gcm');
+  const [transferPassword, setTransferPassword] = useState('');
   const [chatMessages, setChatMessages] = useState<UiChatMessage[]>([
     {
       id: window.electronAPI.getUUID(),
@@ -553,13 +554,18 @@ function App() {
    * 返回值: Promise<void>；取消或失败时通过提示反馈。
    */
   async function handleExportVault(): Promise<void> {
-    const password = window.prompt('请设置导出文件密码（不会保存到应用配置）：');
+    const password = transferPassword.trim();
     if (!password) {
+      window.electronAPI.showTip('warn', '请先填写备份密码');
       return;
     }
 
-    const success = await window.electronAPI.exportVault({ password, algorithm: vaultAlgorithm });
-    window.electronAPI.showTip(success ? 'success' : 'error', success ? '加密密码库已导出' : '导出已取消或失败');
+    try {
+      const success = await window.electronAPI.exportVault({ password, algorithm: vaultAlgorithm });
+      window.electronAPI.showTip(success ? 'success' : 'warn', success ? '加密密码库已导出' : '导出已取消');
+    } finally {
+      setTransferPassword('');
+    }
   }
 
   /**
@@ -567,16 +573,21 @@ function App() {
    * 返回值: Promise<void>；成功后刷新当前目录。
    */
   async function handleImportVault(): Promise<void> {
-    const password = window.prompt('请输入导出文件密码：');
+    const password = transferPassword.trim();
     if (!password) {
+      window.electronAPI.showTip('warn', '请先填写备份密码');
       return;
     }
 
-    const success = await window.electronAPI.importVault({ password, algorithm: vaultAlgorithm });
-    if (success) {
-      await refreshRecords(deferredSearchInput);
+    try {
+      const success = await window.electronAPI.importVault({ password, algorithm: vaultAlgorithm });
+      if (success) {
+        await refreshRecords(deferredSearchInput);
+      }
+      window.electronAPI.showTip(success ? 'success' : 'error', success ? '加密密码库已导入' : '导入失败，请检查密码或文件');
+    } finally {
+      setTransferPassword('');
     }
-    window.electronAPI.showTip(success ? 'success' : 'error', success ? '加密密码库已导入' : '导入已取消或失败');
   }
 
   /**
@@ -1053,6 +1064,15 @@ function App() {
                 <span className="status-mark">本地优先</span>
               </div>
               <div className="settings-action-grid">
+                <Field label="备份密码">
+                  <input
+                    type="password"
+                    value={transferPassword}
+                    onChange={(event) => setTransferPassword(event.currentTarget.value)}
+                    placeholder="导出和导入使用同一密码"
+                    autoComplete="off"
+                  />
+                </Field>
                 <Field label="导出加密算法">
                   <select
                     value={vaultAlgorithm}
@@ -1435,8 +1455,14 @@ function MarkdownContent({ content }: { content: string }): ReactNode {
     }
 
     const paragraph: string[] = [];
-    while (index < lines.length && lines[index].trim() && !/^(#{1,3})\s+|^[-*]\s+|^\d+\.\s+|^>\s|^```|^\s*((?:\|[^\n]*)\|)\s*$/.test(lines[index])) {
+    while (index < lines.length && lines[index].trim() && !/^(#{1,3})\s+|^[-*]\s+|^\d+\.\s+|^>\s|^```/.test(lines[index])) {
       paragraph.push(lines[index]);
+      index += 1;
+    }
+
+    // 未满足完整表格语法的竖线文本按普通段落处理，确保解析游标始终前进。
+    if (paragraph.length === 0) {
+      paragraph.push(line);
       index += 1;
     }
     nodes.push(<p key={`paragraph-${index}`}>{renderInlineMarkdown(paragraph.join('\n'), `paragraph-${index}`)}</p>);

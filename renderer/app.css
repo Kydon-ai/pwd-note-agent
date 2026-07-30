@@ -204,7 +204,7 @@ button:disabled { cursor: not-allowed; opacity: 0.5; transform: none !important;
 .settings-section-head { align-items: flex-start; }
 .settings-section-head h3 { margin: 0; }
 .settings-section-head p { margin: 4px 0 0; color: var(--gray); font-size: 0.85rem; }
-.settings-action-grid { display: grid; grid-template-columns: minmax(200px, 0.6fr) 1fr; align-items: end; gap: 12px; }
+.settings-action-grid { display: grid; grid-template-columns: minmax(180px, 0.8fr) minmax(180px, 0.8fr) minmax(360px, 1.6fr); align-items: end; gap: 12px; }
 .settings-button-row { justify-content: flex-end; }
 .format-hint { display: block; overflow-x: auto; color: var(--gray); font-size: 0.75rem; }
 .security-shell { display: grid; place-items: center; }
