@@ -132,6 +132,7 @@ function App() {
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
   const [vaultAlgorithm, setVaultAlgorithm] = useState<VaultEncryptionAlgorithm>('aes-256-gcm');
   const [transferPassword, setTransferPassword] = useState('');
+  const [isTransferPasswordVisible, setIsTransferPasswordVisible] = useState(false);
   const [isVaultDirectoryVisible, setIsVaultDirectoryVisible] = useState(true);
   const [assistantSessions, setAssistantSessions] = useState<AssistantSession[]>([]);
   const [currentAssistantSessionId, setCurrentAssistantSessionId] = useState<string | null>(null);
@@ -1405,13 +1406,26 @@ function App() {
               </div>
               <div className="settings-action-grid">
                 <Field label="备份密码">
-                  <input
-                    type="password"
-                    value={transferPassword}
-                    onChange={(event) => setTransferPassword(event.currentTarget.value)}
-                    placeholder="导出和导入使用同一密码"
-                    autoComplete="off"
-                  />
+                  <div className="secret-field settings-secret-field">
+                    <input
+                      type={isTransferPasswordVisible ? 'text' : 'password'}
+                      value={transferPassword}
+                      onChange={(event) => setTransferPassword(event.currentTarget.value)}
+                      placeholder="导出和导入使用同一密码"
+                      autoComplete="off"
+                    />
+                    <div className="secret-actions">
+                      <button
+                        type="button"
+                        className="ghost-button secret-action-button icon-action-button"
+                        onClick={() => setIsTransferPasswordVisible((visible) => !visible)}
+                        aria-label={isTransferPasswordVisible ? '隐藏备份密码' : '显示备份密码'}
+                        title={isTransferPasswordVisible ? '隐藏备份密码' : '显示备份密码'}
+                      >
+                        <img src={isTransferPasswordVisible ? 'assets/png/eye-crossed.png' : 'assets/png/eye.png'} alt="" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
                 </Field>
                 <Field label="导出加密算法">
                   <select
@@ -1529,7 +1543,7 @@ function App() {
                 />
               </Field>
 
-              <Field label="最大工具轮次">
+              <Field label="最大工具轮次" full>
                 <input
                   type="number"
                   min={1}
