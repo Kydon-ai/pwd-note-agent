@@ -687,6 +687,15 @@ function App() {
 
   /** 批量生成并保存默认数量的随机密钥。 */
   async function handleBatchGenerateAndSave(): Promise<void> {
+    const confirmed = await requestConfirmation({
+      title: '批量生成密钥',
+      message: `将生成并保存 ${DEFAULT_BATCH_GENERATE_COUNT} 条新密钥，是否继续？`,
+      detail: '此操作会直接写入当前密码库，生成后可以继续逐条编辑。',
+    });
+    if (!confirmed) {
+      return;
+    }
+
     setIsBusy(true);
 
     try {
