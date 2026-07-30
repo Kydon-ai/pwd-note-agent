@@ -79,6 +79,8 @@ function App() {
   const [settingsDraft, setSettingsDraft] = useState<AppSettings | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
+  const [showBatchImportModal, setShowBatchImportModal] = useState(false);
+  const [batchImportText, setBatchImportText] = useState('');
   const [isAssistantOpen, setIsAssistantOpen] = useState(false);
   const [recordSummaries, setRecordSummaries] = useState<VaultRecordSummary[]>([]);
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
@@ -748,12 +750,26 @@ function App() {
    * 导入用户按 PWD-NOTE-BATCH/1 格式准备的批量密钥文本。
    * 返回值: Promise<void>；展示成功导入与跳过的记录数量。
    */
-  async function handleBatchImport(): Promise<void> {
+  /** 打开批量文本输入弹窗。 */
+  function handleBatchImport(): void {
+    setBatchImportText('');
+    setShowBatchImportModal(true);
+  }
+
+  /** 提交批量文本并刷新密钥目录。 */
+  async function handleSubmitBatchImport(): Promise<void> {
+    if (!batchImportText.trim()) {
+      window.electronAPI.showTip('warn', '请先粘贴批量密钥内容');
+      return;
+    }
+
     try {
-      const result = await window.electronAPI.importBatchPasswords();
+      const result = await window.electronAPI.importBatchText(batchImportText);
       if (result.imported > 0) {
         await refreshRecords(deferredSearchInput);
       }
+      setShowBatchImportModal(false);
+      setBatchImportText('');
       window.electronAPI.showTip('success', `批量导入 ${result.imported} 条，跳过 ${result.skipped} 条`);
     } catch (error) {
       window.electronAPI.showTip('error', error instanceof Error ? error.message : '批量导入失败');
@@ -1256,7 +1272,7 @@ function App() {
                     导入加密库
                   </button>
                   <button type="button" className="ghost-button" onClick={() => void handleBatchImport()}>
-                    批量上传文本
+                    批量新增密钥
                   </button>
                 </div>
               </div>
@@ -1542,6 +1558,77 @@ function App() {
                   确认
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showBatchImportModal && (
+        <div
+          className="modal-backdrop batch-import-backdrop"
+          role="presentation"
+          onClick={() => {
+            setShowBatchImportModal(false);
+            setBatchImportText('');
+          }}
+        >
+          <div
+            className="batch-import-dialog panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="batch-import-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="panel-head">
+              <div>
+                <p className="eyebrow">Batch Import</p>
+                <h2 id="batch-import-title">批量新增密钥</h2>
+              </div>
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => {
+                  setShowBatchImportModal(false);
+                  setBatchImportText('');
+                }}
+                aria-label="关闭批量新增弹窗"
+              >
+                ×
+              </button>
+            </div>
+            <p className="batch-import-copy">每条记录用单独的 <code>---</code> 分隔，<code>content</code> 是必填项；导入后会在本地重新加密保存。</p>
+            <textarea
+              className="batch-import-textarea"
+              value={batchImportText}
+              onChange={(event) => setBatchImportText(event.currentTarget.value)}
+              placeholder={`PWD-NOTE-BATCH/1
+---
+account: GitLab
+content: your-password
+description: 生产环境 GitLab
+url: https://gitlab.example.com
+tags: 工作, GitLab
+username: admin
+---
+account: Gmail
+content: another-secret
+tags: 邮箱`}
+              spellCheck={false}
+            />
+            <div className="action-row batch-import-actions">
+              <button
+                type="button"
+                className="ghost-button"
+                onClick={() => {
+                  setShowBatchImportModal(false);
+                  setBatchImportText('');
+                }}
+              >
+                取消
+              </button>
+              <button type="button" className="primary-button" onClick={() => void handleSubmitBatchImport()}>
+                开始导入
+              </button>
             </div>
           </div>
         </div>

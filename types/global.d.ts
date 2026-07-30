@@ -56,6 +56,7 @@ declare global {
     exportVault: (options: VaultTransferOptions) => Promise<boolean>;
     importVault: (options: VaultTransferOptions) => Promise<boolean>;
     importBatchPasswords: () => Promise<BatchImportResult>;
+    importBatchText: (raw: string) => Promise<BatchImportResult>;
     startAssistantChat: (request: AssistantChatRequest) => Promise<{ requestId: string }>;
     onAssistantStream: (cb: (event: AssistantStreamEvent) => void) => () => void;
     listAssistantSessions: () => Promise<AssistantSession[]>;

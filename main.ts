@@ -302,6 +302,17 @@ function registerIPC(): void {
     }
   });
 
+  ipcMain.handle('import-batch-text', (_event, raw: string) => {
+    try {
+      const result = vaultService.importBatchText(raw);
+      logEvent(`batch text dialog import completed: ${result.imported} imported, ${result.skipped} skipped`);
+      return result;
+    } catch (error) {
+      logEvent('batch text dialog import failed', error);
+      throw error;
+    }
+  });
+
   ipcMain.handle('start-assistant-chat', (event, request: AssistantChatRequest) => {
     const requestId = randomUUID();
     void assistantService.runChatStream(request, (streamEvent) => {

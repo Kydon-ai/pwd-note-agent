@@ -64,6 +64,7 @@ const electronAPI: ElectronAPI = {
   exportVault: (options) => ipcRenderer.invoke('export-vault', options),
   importVault: (options) => ipcRenderer.invoke('import-vault', options),
   importBatchPasswords: () => ipcRenderer.invoke('import-batch-passwords'),
+  importBatchText: (raw) => ipcRenderer.invoke('import-batch-text', raw),
   startAssistantChat: (request) => ipcRenderer.invoke('start-assistant-chat', request),
   listAssistantSessions: () => ipcRenderer.invoke('list-assistant-sessions'),
   saveAssistantSession: (session) => ipcRenderer.invoke('save-assistant-session', session),
