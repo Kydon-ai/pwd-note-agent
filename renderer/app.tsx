@@ -1034,41 +1034,6 @@ function App() {
                     </button>
                   </section>
 
-                  <section className="detail-side-panel">
-                    <div className="detail-side-head">
-                      {/* <p className="eyebrow">Record Meta</p> */}
-                      <h3>附加信息</h3>
-                    </div>
-
-                    <div className="detail-side-grid">
-                      <Field label="用户名 / 环境" full>
-                        <input
-                          type="text"
-                          value={draft.userName}
-                          onChange={(event) => updateDraft('userName', event.currentTarget.value)}
-                          placeholder="例如：admin / prod / default"
-                        />
-                      </Field>
-
-                      <Field label="最短长度">
-                        <input
-                          type="number"
-                          min={1}
-                          value={draft.minLength}
-                          onChange={(event) => updateDraft('minLength', Number(event.currentTarget.value) || 1)}
-                        />
-                      </Field>
-
-                      <Field label="最长长度">
-                        <input
-                          type="number"
-                          min={-1}
-                          value={draft.maxLength}
-                          onChange={(event) => updateDraft('maxLength', Number(event.currentTarget.value) || -1)}
-                        />
-                      </Field>
-                    </div>
-                  </section>
                 </aside>
               </div>
             </div>
