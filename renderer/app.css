@@ -90,9 +90,8 @@ textarea { resize: vertical; }
 
 .loading-shell { display: grid; place-items: center; color: var(--gray); }
 
-.topbar { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
-.brand-block h1, .panel-head h2, .security-card h1 { margin: 0; color: var(--black); letter-spacing: 0.03em; }
-.toolbar, .action-row, .generator-actions, .settings-button-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.panel-head h2, .security-card h1 { margin: 0; color: var(--black); letter-spacing: 0.03em; }
+.action-row, .generator-actions, .settings-button-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .record-actions { justify-content: flex-end; }
 
 .eyebrow { margin: 0 0 6px; color: var(--gray); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
@@ -284,8 +283,6 @@ button:disabled { cursor: not-allowed; opacity: 0.5; transform: none !important;
   .workspace-grid.directory-hidden.assistant-open { grid-template-columns: 1fr; }
   .editor-grid, .generator-grid, .settings-grid, .settings-action-grid { grid-template-columns: 1fr; }
   .generator-rule-grid { grid-template-columns: 1fr; }
-  .topbar { align-items: flex-start; flex-direction: column; }
-  .toolbar { width: 100%; }
   .settings-button-row { justify-content: stretch; }
   .settings-button-row button { flex: 1; }
   .app-rail { width: 54px; flex-basis: 54px; }
