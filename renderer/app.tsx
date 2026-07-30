@@ -46,6 +46,18 @@ interface ConfirmDialogState extends ConfirmMessage {
 }
 
 const ASSISTANT_GREETING = '可以直接问我密码库里的记录，我会先理解目录和标签，再给出可执行的建议。';
+const BATCH_IMPORT_TEMPLATE = `PWD-NOTE-BATCH/1
+---
+account: GitLab
+content: your-password
+description: 生产环境 GitLab
+url: https://gitlab.example.com
+tags: 工作, GitLab
+username: admin
+---
+account: Gmail
+content: another-secret
+tags: 邮箱`;
 
 /** 创建一条新的助手欢迎消息，避免不同会话共享同一个消息对象。 */
 function createAssistantGreeting(): UiChatMessage {
@@ -773,6 +785,30 @@ function App() {
       window.electronAPI.showTip('success', `批量导入 ${result.imported} 条，跳过 ${result.skipped} 条`);
     } catch (error) {
       window.electronAPI.showTip('error', error instanceof Error ? error.message : '批量导入失败');
+    }
+  }
+
+  /** 将批量导入模板复制到系统剪贴板。 */
+  async function handleCopyBatchTemplate(): Promise<void> {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(BATCH_IMPORT_TEMPLATE);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = BATCH_IMPORT_TEMPLATE;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        const copied = document.execCommand('copy');
+        textarea.remove();
+        if (!copied) {
+          throw new Error('浏览器拒绝了剪贴板写入');
+        }
+      }
+      window.electronAPI.showTip('success', '批量导入模板已复制');
+    } catch (error) {
+      window.electronAPI.showTip('error', error instanceof Error ? error.message : '复制模板失败');
     }
   }
 
@@ -1596,23 +1632,17 @@ function App() {
                 ×
               </button>
             </div>
-            <p className="batch-import-copy">每条记录用单独的 <code>---</code> 分隔，<code>content</code> 是必填项；导入后会在本地重新加密保存。</p>
+            <div className="batch-import-intro">
+              <p className="batch-import-copy">每条记录用单独的 <code>---</code> 分隔，<code>content</code> 是必填项；导入后会在本地重新加密保存。</p>
+              <button type="button" className="ghost-button" onClick={() => void handleCopyBatchTemplate()}>
+                复制模板
+              </button>
+            </div>
             <textarea
               className="batch-import-textarea"
               value={batchImportText}
               onChange={(event) => setBatchImportText(event.currentTarget.value)}
-              placeholder={`PWD-NOTE-BATCH/1
----
-account: GitLab
-content: your-password
-description: 生产环境 GitLab
-url: https://gitlab.example.com
-tags: 工作, GitLab
-username: admin
----
-account: Gmail
-content: another-secret
-tags: 邮箱`}
+              placeholder={BATCH_IMPORT_TEMPLATE}
               spellCheck={false}
             />
             <div className="action-row batch-import-actions">
