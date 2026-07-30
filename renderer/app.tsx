@@ -1328,7 +1328,7 @@ function App() {
  * 返回值: 不使用 innerHTML 的安全 React 内容树。
  */
 function MarkdownContent({ content }: { content: string }): ReactNode {
-  const lines = content.replace(/\r\n/g, '\n').split('\n');
+  const lines = normalizeMarkdownSource(content).split('\n');
   const nodes: ReactNode[] = [];
   let index = 0;
 
@@ -1353,6 +1353,42 @@ function MarkdownContent({ content }: { content: string }): ReactNode {
           <code data-language={language || undefined}>{codeLines.join('\n')}</code>
         </pre>,
       );
+      continue;
+    }
+
+    const table = readMarkdownTable(lines, index);
+    if (table) {
+      nodes.push(
+        <div key={`table-${index}`} className="markdown-table-wrap">
+          <table className="markdown-table">
+            <thead>
+              <tr>
+                {table.headers.map((cell, cellIndex) => (
+                  <th key={`table-head-${cellIndex}`}>{renderInlineMarkdown(cell, `table-head-${index}-${cellIndex}`)}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {table.rows.map((row, rowIndex) => (
+                <tr key={`table-row-${rowIndex}`}>
+                  {table.headers.map((_, cellIndex) => (
+                    <td key={`table-cell-${rowIndex}-${cellIndex}`}>
+                      {renderInlineMarkdown(row[cellIndex] ?? '', `table-cell-${index}-${rowIndex}-${cellIndex}`)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
+      index = table.nextIndex;
+      continue;
+    }
+
+    if (isMarkdownHorizontalRule(line)) {
+      nodes.push(<hr key={`rule-${index}`} className="markdown-rule" />);
+      index += 1;
       continue;
     }
 
@@ -1399,7 +1435,7 @@ function MarkdownContent({ content }: { content: string }): ReactNode {
     }
 
     const paragraph: string[] = [];
-    while (index < lines.length && lines[index].trim() && !/^(#{1,3})\s+|^[-*]\s+|^\d+\.\s+|^>\s|^```/.test(lines[index])) {
+    while (index < lines.length && lines[index].trim() && !/^(#{1,3})\s+|^[-*]\s+|^\d+\.\s+|^>\s|^```|^\s*((?:\|[^\n]*)\|)\s*$/.test(lines[index])) {
       paragraph.push(lines[index]);
       index += 1;
     }
@@ -1407,6 +1443,84 @@ function MarkdownContent({ content }: { content: string }): ReactNode {
   }
 
   return <div className="markdown-content">{nodes}</div>;
+}
+
+/**
+ * 读取 GFM 表格并返回表头、数据行和消费后的行号。
+ * lines: 已按换行拆分的 Markdown 源文本。
+ * startIndex: 当前解析位置。
+ * 返回值: 合法表格结构，或 null 表示当前位置不是表格。
+ */
+function readMarkdownTable(lines: string[], startIndex: number): {
+  headers: string[];
+  rows: string[][];
+  nextIndex: number;
+} | null {
+  const headers = parseMarkdownTableRow(lines[startIndex]);
+  const separator = parseMarkdownTableRow(lines[startIndex + 1]);
+  if (!headers || !separator || !separator.every(isMarkdownTableSeparatorCell)) {
+    return null;
+  }
+
+  const rows: string[][] = [];
+  let nextIndex = startIndex + 2;
+  while (nextIndex < lines.length) {
+    const row = parseMarkdownTableRow(lines[nextIndex]);
+    if (!row) {
+      break;
+    }
+    rows.push(row);
+    nextIndex += 1;
+  }
+
+  return { headers, rows, nextIndex };
+}
+
+/**
+ * 解析单行 Markdown 表格单元格，支持首尾可选竖线。
+ * line: 表格原始行。
+ * 返回值: 去除首尾空白后的单元格数组，或 null。
+ */
+function parseMarkdownTableRow(line: string | undefined): string[] | null {
+  if (!line || !line.includes('|')) {
+    return null;
+  }
+
+  const trimmed = line.trim();
+  const body = trimmed.startsWith('|') ? trimmed.slice(1) : trimmed;
+  const normalizedBody = body.endsWith('|') ? body.slice(0, -1) : body;
+  const cells = normalizedBody.split('|').map((cell) => cell.trim());
+  return cells.length > 0 && cells.some(Boolean) ? cells : null;
+}
+
+/**
+ * 判断单元格是否为 Markdown 表格分隔符。
+ * cell: 表格分隔行中的单元格。
+ * 返回值: 是否符合可选对齐符号加至少三个短横线的格式。
+ */
+function isMarkdownTableSeparatorCell(cell: string): boolean {
+  return /^:?-{3,}:?$/.test(cell.trim());
+}
+
+/**
+ * 判断当前行是否为 Markdown 水平分隔线。
+ * line: Markdown 原始行。
+ * 返回值: 是否由三个以上相同分隔字符组成。
+ */
+function isMarkdownHorizontalRule(line: string): boolean {
+  return /^\s{0,3}(?:\*\s*){3,}$/.test(line) || /^\s{0,3}(?:-\s*){3,}$/.test(line) || /^\s{0,3}(?:_\s*){3,}$/.test(line);
+}
+
+/**
+ * 修复模型偶尔压缩表格边界的输出，同时保留规范 Markdown 的原始换行。
+ * content: 模型返回的完整 Markdown 文本。
+ * 返回值: 可供块级解析器消费的规范化文本。
+ */
+function normalizeMarkdownSource(content: string): string {
+  return content
+    .replace(/\r\n/g, '\n')
+    .replace(/\|\s+\|(?=\s*:?-{3,}:?\s*\|)/g, '|\n|')
+    .replace(/(\|(?:\s*:?-{3,}:?\s*\|)+)\s+(?=\|)/g, '$1\n');
 }
 
 /**
