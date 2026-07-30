@@ -49,6 +49,7 @@ declare global {
     unlockVault: (passphrase: string) => Promise<boolean>;
     lockVault: () => Promise<boolean>;
     getVaultSettings: () => Promise<AppSettings>;
+    getSupportedVaultAlgorithms: () => Promise<VaultEncryptionAlgorithm[]>;
     saveVaultSettings: (settings: AppSettings) => Promise<AppSettings>;
     chooseAutoBackupDirectory: () => Promise<string | null>;
     listVaultRecords: (query?: VaultQuery) => Promise<VaultRecordSummary[]>;

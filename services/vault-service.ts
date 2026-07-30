@@ -266,6 +266,16 @@ export class VaultService {
     return normalized;
   }
 
+  /** 杩斿洖褰撳墠 Electron 杩愯鏃跺疄闄呮敮鎸佺殑澶囦唤鍔犲瘑绠楁硶銆?*/
+  getSupportedVaultAlgorithms(): VaultEncryptionAlgorithm[] {
+    const supported: VaultEncryptionAlgorithm[] = ['aes-256-gcm'];
+    if (crypto.getCiphers().includes('chacha20-poly1305')) {
+      supported.push('chacha20-poly1305');
+    }
+
+    return supported;
+  }
+
   /** 删除指定的助手会话，并返回本次是否确实删除了记录。 */
   deleteAssistantSession(id: string): boolean {
     const sessions = this.getAssistantSessions();
@@ -292,6 +302,9 @@ export class VaultService {
 
     this.ensureReady();
     const selectedAlgorithm: VaultEncryptionAlgorithm = algorithm === 'chacha20-poly1305' ? algorithm : 'aes-256-gcm';
+    if (!this.getSupportedVaultAlgorithms().includes(selectedAlgorithm)) {
+      throw new Error('当前 Electron 运行环境不支持 ChaCha20-Poly1305，请改用 AES-256-GCM');
+    }
     const records = this.getDecryptedRecords();
     if (records.some((record) => record.secretStatus === 'unavailable')) {
       throw new Error('当前密码库包含无法解密的记录，请先修复后再导出');
@@ -352,6 +365,9 @@ export class VaultService {
     }
 
     const algorithm = payload.algorithm === 'chacha20-poly1305' ? 'chacha20-poly1305' : 'aes-256-gcm';
+    if (!this.getSupportedVaultAlgorithms().includes(algorithm)) {
+      throw new Error('当前 Electron 运行环境不支持该 ChaCha20-Poly1305 备份，请使用支持该算法的环境导入');
+    }
     const salt = readHexField(payload.salt, 'salt');
     const iv = readHexField(payload.iv, 'iv');
     const authTag = readHexField(payload.authTag, 'authTag');

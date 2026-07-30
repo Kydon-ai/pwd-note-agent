@@ -282,6 +282,7 @@ function registerIPC(): void {
   ipcMain.handle('unlock-vault', (_event, passphrase: string) => vaultService.unlock(passphrase));
   ipcMain.handle('lock-vault', () => vaultService.lock());
   ipcMain.handle('get-vault-settings', () => vaultService.getSettings());
+  ipcMain.handle('get-supported-vault-algorithms', () => vaultService.getSupportedVaultAlgorithms());
   ipcMain.handle('save-vault-settings', (_event, settings: AppSettings) => {
     const saved = vaultService.saveSettings(settings);
     restartAutomaticBackupTimer();

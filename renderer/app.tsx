@@ -131,6 +131,7 @@ function App() {
   const [chatInput, setChatInput] = useState('');
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
   const [vaultAlgorithm, setVaultAlgorithm] = useState<VaultEncryptionAlgorithm>('aes-256-gcm');
+  const [supportedVaultAlgorithms, setSupportedVaultAlgorithms] = useState<VaultEncryptionAlgorithm[]>(['aes-256-gcm']);
   const [transferPassword, setTransferPassword] = useState('');
   const [isTransferPasswordVisible, setIsTransferPasswordVisible] = useState(false);
   const [isVaultDirectoryVisible, setIsVaultDirectoryVisible] = useState(true);
@@ -248,6 +249,18 @@ function App() {
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  useEffect(() => {
+    void window.electronAPI.getSupportedVaultAlgorithms()
+      .then((algorithms) => {
+        setSupportedVaultAlgorithms(algorithms);
+        setVaultAlgorithm((current) => algorithms.includes(current) ? current : algorithms[0] ?? 'aes-256-gcm');
+      })
+      .catch(() => {
+        setSupportedVaultAlgorithms(['aes-256-gcm']);
+        setVaultAlgorithm('aes-256-gcm');
+      });
   }, []);
 
   useEffect(() => {
@@ -1433,7 +1446,11 @@ function App() {
                     onChange={(event) => setVaultAlgorithm(event.currentTarget.value as VaultEncryptionAlgorithm)}
                   >
                     <option value="aes-256-gcm">AES-256-GCM</option>
-                    <option value="chacha20-poly1305">ChaCha20-Poly1305</option>
+                    <option value="chacha20-poly1305" disabled={!supportedVaultAlgorithms.includes('chacha20-poly1305')}>
+                      {supportedVaultAlgorithms.includes('chacha20-poly1305')
+                        ? 'ChaCha20-Poly1305'
+                        : 'ChaCha20-Poly1305（当前运行环境不支持）'}
+                    </option>
                   </select>
                 </Field>
                 <div className="settings-button-row">
