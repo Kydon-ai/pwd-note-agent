@@ -3,5 +3,8 @@ test
 out
 main.js
 preload.js
-dom.js
 renderer/*.js
+
+
+develop_tasks/
+*.log
