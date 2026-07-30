@@ -4,9 +4,13 @@ import Store from 'electron-store';
 import type {
   BatchImportResult,
   AppSettings,
+  AssistantAction,
   AssistantChatMessage,
+  AssistantProviderKind,
   AssistantSession,
+  AssistantSessionMessage,
   AssistantSettings,
+  AssistantToolTrace,
   PasswordRecord,
   PasswordRule,
   StoredAppState,
@@ -1042,7 +1046,7 @@ function normalizeAssistantSession(raw: unknown): AssistantSession | null {
   const createdAt = typeof raw.createdAt === 'string' ? raw.createdAt : new Date().toISOString();
   const updatedAt = typeof raw.updatedAt === 'string' ? raw.updatedAt : createdAt;
   const messages = Array.isArray(raw.messages)
-    ? raw.messages.map(normalizeAssistantMessage).filter((message): message is AssistantChatMessage => message !== null)
+    ? raw.messages.map(normalizeAssistantMessage).filter((message): message is AssistantSessionMessage => message !== null)
     : [];
 
   return {
@@ -1055,17 +1059,71 @@ function normalizeAssistantSession(raw: unknown): AssistantSession | null {
 }
 
 /** 将单条助手消息过滤为不会破坏渲染器的最小消息结构。 */
-function normalizeAssistantMessage(raw: unknown): AssistantChatMessage | null {
+function normalizeAssistantMessage(raw: unknown): AssistantSessionMessage | null {
   if (!isRecord(raw) || !['system', 'user', 'assistant', 'tool'].includes(raw.role as string) || typeof raw.content !== 'string') {
     return null;
   }
+
+  const actions = Array.isArray(raw.actions)
+    ? raw.actions.map(normalizeAssistantAction).filter((action): action is AssistantAction => action !== null)
+    : [];
+  const toolTrace = Array.isArray(raw.toolTrace)
+    ? raw.toolTrace.map(normalizeAssistantToolTrace).filter((trace): trace is AssistantToolTrace => trace !== null)
+    : [];
 
   return {
     role: raw.role as AssistantChatMessage['role'],
     content: raw.content,
     ...(typeof raw.toolCallId === 'string' ? { toolCallId: raw.toolCallId } : {}),
     ...(typeof raw.name === 'string' ? { name: raw.name } : {}),
+    ...(actions.length > 0 ? { actions } : {}),
+    ...(toolTrace.length > 0 ? { toolTrace } : {}),
+    ...(isAssistantProvider(raw.provider) ? { provider: raw.provider } : {}),
+    ...(typeof raw.model === 'string' ? { model: raw.model } : {}),
   };
+}
+
+/** 规范化助手消息中的跳转动作，确保恢复后的按钮仍然安全可用。 */
+function normalizeAssistantAction(raw: unknown): AssistantAction | null {
+  if (!isRecord(raw) || typeof raw.type !== 'string' || typeof raw.label !== 'string') {
+    return null;
+  }
+
+  if (raw.type === 'open-record' && typeof raw.recordId === 'string') {
+    return { type: 'open-record', recordId: raw.recordId, label: raw.label };
+  }
+
+  if (raw.type === 'filter-records' && isRecord(raw.query)) {
+    return {
+      type: 'filter-records',
+      query: {
+        ...(typeof raw.query.text === 'string' ? { text: raw.query.text } : {}),
+        ...(Array.isArray(raw.query.tags) ? { tags: raw.query.tags.filter((tag): tag is string => typeof tag === 'string') } : {}),
+        ...(typeof raw.query.limit === 'number' ? { limit: raw.query.limit } : {}),
+      },
+      label: raw.label,
+    };
+  }
+
+  return null;
+}
+
+/** 规范化助手工具调用轨迹，保留恢复会话时的执行说明。 */
+function normalizeAssistantToolTrace(raw: unknown): AssistantToolTrace | null {
+  if (!isRecord(raw) || typeof raw.tool !== 'string' || typeof raw.summary !== 'string') {
+    return null;
+  }
+
+  return {
+    tool: raw.tool,
+    args: isRecord(raw.args) ? raw.args : {},
+    summary: raw.summary,
+  };
+}
+
+/** 判断持久化的 Provider 值是否属于当前支持范围。 */
+function isAssistantProvider(value: unknown): value is AssistantProviderKind {
+  return value === 'auto' || value === 'cloud' || value === 'ollama';
 }
 
 /** 按最后更新时间倒序排列助手会话。 */

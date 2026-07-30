@@ -69,7 +69,7 @@ function createAssistantGreeting(): UiChatMessage {
 }
 
 /** 将持久化消息转换为当前界面需要的消息对象。 */
-function sessionMessagesToUi(messages: AssistantChatMessage[]): UiChatMessage[] {
+function sessionMessagesToUi(messages: AssistantSessionMessage[]): UiChatMessage[] {
   return messages.map((message) => ({
     ...message,
     id: window.electronAPI.getUUID(),
@@ -149,11 +149,15 @@ function App() {
         : titleHint.trim().slice(0, 32) || '新会话',
       createdAt: previous?.createdAt ?? now,
       updatedAt: now,
-      messages: messages.map(({ role, content, toolCallId, name }) => ({
+      messages: messages.map(({ role, content, toolCallId, name, actions, toolTrace, provider, model }) => ({
         role,
         content,
         ...(toolCallId ? { toolCallId } : {}),
         ...(name ? { name } : {}),
+        ...(actions ? { actions } : {}),
+        ...(toolTrace ? { toolTrace } : {}),
+        ...(provider ? { provider } : {}),
+        ...(model ? { model } : {}),
       })),
     };
     const saved = await window.electronAPI.saveAssistantSession(session);

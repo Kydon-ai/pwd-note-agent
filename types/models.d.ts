@@ -123,12 +123,19 @@ export interface AssistantChatMessage {
   name?: string;
 }
 
+export interface AssistantSessionMessage extends AssistantChatMessage {
+  actions?: AssistantAction[];
+  toolTrace?: AssistantToolTrace[];
+  provider?: AssistantProviderKind;
+  model?: string;
+}
+
 export interface AssistantSession {
   id: string;
   title: string;
   createdAt: string;
   updatedAt: string;
-  messages: AssistantChatMessage[];
+  messages: AssistantSessionMessage[];
 }
 
 export interface AssistantToolTrace {

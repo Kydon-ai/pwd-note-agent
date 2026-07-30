@@ -11,6 +11,7 @@ declare global {
   type VaultQuery = import('./models').VaultQuery;
   type AppSettings = import('./models').AppSettings;
   type AssistantChatMessage = import('./models').AssistantChatMessage;
+  type AssistantSessionMessage = import('./models').AssistantSessionMessage;
   type AssistantSession = import('./models').AssistantSession;
   type AssistantChatRequest = import('./models').AssistantChatRequest;
   type AssistantChatResponse = import('./models').AssistantChatResponse;

@@ -900,12 +900,58 @@ function normalizeAssistantMessage(raw) {
     if (!isRecord(raw) || !['system', 'user', 'assistant', 'tool'].includes(raw.role) || typeof raw.content !== 'string') {
         return null;
     }
+    const actions = Array.isArray(raw.actions)
+        ? raw.actions.map(normalizeAssistantAction).filter((action) => action !== null)
+        : [];
+    const toolTrace = Array.isArray(raw.toolTrace)
+        ? raw.toolTrace.map(normalizeAssistantToolTrace).filter((trace) => trace !== null)
+        : [];
     return {
         role: raw.role,
         content: raw.content,
         ...(typeof raw.toolCallId === 'string' ? { toolCallId: raw.toolCallId } : {}),
         ...(typeof raw.name === 'string' ? { name: raw.name } : {}),
+        ...(actions.length > 0 ? { actions } : {}),
+        ...(toolTrace.length > 0 ? { toolTrace } : {}),
+        ...(isAssistantProvider(raw.provider) ? { provider: raw.provider } : {}),
+        ...(typeof raw.model === 'string' ? { model: raw.model } : {}),
     };
+}
+/** 规范化助手消息中的跳转动作，确保恢复后的按钮仍然安全可用。 */
+function normalizeAssistantAction(raw) {
+    if (!isRecord(raw) || typeof raw.type !== 'string' || typeof raw.label !== 'string') {
+        return null;
+    }
+    if (raw.type === 'open-record' && typeof raw.recordId === 'string') {
+        return { type: 'open-record', recordId: raw.recordId, label: raw.label };
+    }
+    if (raw.type === 'filter-records' && isRecord(raw.query)) {
+        return {
+            type: 'filter-records',
+            query: {
+                ...(typeof raw.query.text === 'string' ? { text: raw.query.text } : {}),
+                ...(Array.isArray(raw.query.tags) ? { tags: raw.query.tags.filter((tag) => typeof tag === 'string') } : {}),
+                ...(typeof raw.query.limit === 'number' ? { limit: raw.query.limit } : {}),
+            },
+            label: raw.label,
+        };
+    }
+    return null;
+}
+/** 规范化助手工具调用轨迹，保留恢复会话时的执行说明。 */
+function normalizeAssistantToolTrace(raw) {
+    if (!isRecord(raw) || typeof raw.tool !== 'string' || typeof raw.summary !== 'string') {
+        return null;
+    }
+    return {
+        tool: raw.tool,
+        args: isRecord(raw.args) ? raw.args : {},
+        summary: raw.summary,
+    };
+}
+/** 判断持久化的 Provider 值是否属于当前支持范围。 */
+function isAssistantProvider(value) {
+    return value === 'auto' || value === 'cloud' || value === 'ollama';
 }
 /** 按最后更新时间倒序排列助手会话。 */
 function compareAssistantSessions(left, right) {
