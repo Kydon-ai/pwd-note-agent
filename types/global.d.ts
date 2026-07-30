@@ -23,6 +23,8 @@ declare global {
   type BatchImportResult = import('./models').BatchImportResult;
   type VaultTransferOptions = import('./models').VaultTransferOptions;
   type VaultEncryptionAlgorithm = import('./models').VaultEncryptionAlgorithm;
+  type VaultKeyDerivation = import('./models').VaultKeyDerivation;
+  type PasswordVault = import('./models').PasswordVault;
   type TipType = 'success' | 'error' | 'warn';
 
   interface ElectronAPI {
@@ -50,22 +52,27 @@ declare global {
     lockVault: () => Promise<boolean>;
     getVaultSettings: () => Promise<AppSettings>;
     getSupportedVaultAlgorithms: () => Promise<VaultEncryptionAlgorithm[]>;
+    getSupportedVaultKeyDerivations: () => Promise<VaultKeyDerivation[]>;
     saveVaultSettings: (settings: AppSettings) => Promise<AppSettings>;
     chooseAutoBackupDirectory: () => Promise<string | null>;
     listVaultRecords: (query?: VaultQuery) => Promise<VaultRecordSummary[]>;
     getVaultRecord: (id: string) => Promise<PasswordRecord | null>;
     saveVaultRecord: (record: PasswordRecord) => Promise<PasswordRecord>;
     deleteVaultRecordById: (id: string) => Promise<boolean>;
+    setVaultRecordPinned: (id: string, pinned: boolean) => Promise<boolean>;
     runAssistantChat: (request: AssistantChatRequest) => Promise<AssistantChatResponse>;
     exportVault: (options: VaultTransferOptions) => Promise<boolean>;
     importVault: (options: VaultTransferOptions) => Promise<boolean>;
     importBatchPasswords: () => Promise<BatchImportResult>;
-    importBatchText: (raw: string) => Promise<BatchImportResult>;
+    importBatchText: (raw: string, vaultId?: string) => Promise<BatchImportResult>;
     startAssistantChat: (request: AssistantChatRequest) => Promise<{ requestId: string }>;
     onAssistantStream: (cb: (event: AssistantStreamEvent) => void) => () => void;
-    listAssistantSessions: () => Promise<AssistantSession[]>;
+    listAssistantSessions: (vaultId?: string) => Promise<AssistantSession[]>;
     saveAssistantSession: (session: AssistantSession) => Promise<AssistantSession>;
     deleteAssistantSession: (id: string) => Promise<boolean>;
+    listVaults: () => Promise<PasswordVault[]>;
+    saveVault: (vault: PasswordVault) => Promise<PasswordVault>;
+    deleteVault: (id: string) => Promise<boolean>;
   }
 
   interface Window {

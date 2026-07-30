@@ -15,6 +15,7 @@ import type {
   StoredPasswordRecord,
   VaultTransferOptions,
   VaultQuery,
+  PasswordVault,
 } from './types/models';
 
 const store = new Store<StoredAppState>();
@@ -80,7 +81,7 @@ function createWindow(): void {
   const { width, height } = screen.getPrimaryDisplay().workAreaSize;
 
   mainWindow = new BrowserWindow({
-    title: '密码工作台',
+    title: 'Pwd-Note Agent',
     icon: APP_ICON_PATH,
     width: Math.min(1440, width),
     height: Math.min(920, height),
@@ -283,6 +284,7 @@ function registerIPC(): void {
   ipcMain.handle('lock-vault', () => vaultService.lock());
   ipcMain.handle('get-vault-settings', () => vaultService.getSettings());
   ipcMain.handle('get-supported-vault-algorithms', () => vaultService.getSupportedVaultAlgorithms());
+  ipcMain.handle('get-supported-vault-key-derivations', () => vaultService.getSupportedVaultKeyDerivations());
   ipcMain.handle('save-vault-settings', (_event, settings: AppSettings) => {
     const saved = vaultService.saveSettings(settings);
     restartAutomaticBackupTimer();
@@ -303,10 +305,14 @@ function registerIPC(): void {
   ipcMain.handle('get-vault-record', (_event, id: string) => vaultService.getRecordById(id));
   ipcMain.handle('save-vault-record', (_event, record: PasswordRecord) => vaultService.saveRecord(record));
   ipcMain.handle('delete-vault-record-by-id', (_event, id: string) => vaultService.deleteRecordById(id));
+  ipcMain.handle('set-vault-record-pinned', (_event, id: string, pinned: boolean) => vaultService.setVaultRecordPinned(id, pinned));
   ipcMain.handle('run-assistant-chat', (_event, request: AssistantChatRequest) => assistantService.runChat(request));
-  ipcMain.handle('list-assistant-sessions', () => vaultService.getAssistantSessions());
+  ipcMain.handle('list-assistant-sessions', (_event, vaultId?: string) => vaultService.getAssistantSessions(vaultId));
   ipcMain.handle('save-assistant-session', (_event, session: AssistantSession) => vaultService.saveAssistantSession(session));
   ipcMain.handle('delete-assistant-session', (_event, id: string) => vaultService.deleteAssistantSession(id));
+  ipcMain.handle('list-vaults', () => vaultService.listVaults());
+  ipcMain.handle('save-vault', (_event, vault: PasswordVault) => vaultService.saveVault(vault));
+  ipcMain.handle('delete-vault', (_event, id: string) => vaultService.deleteVault(id));
 
   ipcMain.handle('export-vault', async (_event, options: VaultTransferOptions) => {
     try {
@@ -319,7 +325,11 @@ function registerIPC(): void {
         return false;
       }
 
-      await fs.writeFile(filePath, await vaultService.createEncryptedExport(options.password, options.algorithm), 'utf8');
+      await fs.writeFile(
+        filePath,
+        await vaultService.createEncryptedExport(options.password, options.algorithm, options.keyDerivation, options.vaultIds),
+        'utf8',
+      );
       logEvent(`encrypted export completed: ${filePath}`);
       return true;
     } catch (error) {
@@ -340,7 +350,7 @@ function registerIPC(): void {
       }
 
       const imported = await vaultService.decryptEncryptedExport(await fs.readFile(filePaths[0], 'utf8'), options.password);
-      const merged = vaultService.mergeDecryptedRecords(imported);
+      const merged = vaultService.mergeDecryptedExport(imported);
       logEvent(`encrypted import completed: ${merged} records`);
       return true;
     } catch (error) {
@@ -369,9 +379,9 @@ function registerIPC(): void {
     }
   });
 
-  ipcMain.handle('import-batch-text', (_event, raw: string) => {
+  ipcMain.handle('import-batch-text', (_event, raw: string, vaultId?: string) => {
     try {
-      const result = vaultService.importBatchText(raw);
+      const result = vaultService.importBatchText(raw, vaultId);
       logEvent(`batch text dialog import completed: ${result.imported} imported, ${result.skipped} skipped`);
       return result;
     } catch (error) {

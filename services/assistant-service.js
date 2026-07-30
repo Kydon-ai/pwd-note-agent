@@ -134,7 +134,7 @@ class AssistantService {
                 })),
             });
             for (const toolCall of response.toolCalls) {
-                const execution = await this.executeTool(toolCall);
+                const execution = await this.executeTool(toolCall, request.vaultId ?? 'default');
                 toolTrace.push({
                     tool: toolCall.name,
                     args: toolCall.arguments,
@@ -183,7 +183,7 @@ class AssistantService {
         return callOllamaProvider(settings, messages, onDelta);
     }
     /** 调度一个模型工具调用到本地密码库能力，并返回模型可读结果。 */
-    async executeTool(toolCall) {
+    async executeTool(toolCall, vaultId) {
         if (toolCall.name === 'vault_search_records') {
             const query = {
                 text: typeof toolCall.arguments.query === 'string' ? toolCall.arguments.query : '',
@@ -191,6 +191,7 @@ class AssistantService {
                     ? toolCall.arguments.tags.map((tag) => String(tag)).filter(Boolean)
                     : [],
                 limit: typeof toolCall.arguments.limit === 'number' ? toolCall.arguments.limit : 6,
+                vaultId,
             };
             const records = this.vaultService.listRecordSummaries(query);
             return {
@@ -205,7 +206,7 @@ class AssistantService {
             const recordId = String(toolCall.arguments.recordId ?? '');
             const includeSecret = Boolean(toolCall.arguments.includeSecret);
             const record = this.vaultService.getRecordById(recordId);
-            if (!record) {
+            if (!record || (record.vaultId ?? 'default') !== vaultId) {
                 return {
                     payload: {
                         recordId,
@@ -230,7 +231,7 @@ class AssistantService {
             };
         }
         if (toolCall.name === 'vault_overview') {
-            const records = this.vaultService.listRecordSummaries({ limit: 200 });
+            const records = this.vaultService.listRecordSummaries({ limit: 200, vaultId });
             const tagCounts = new Map();
             records.forEach((record) => {
                 record.tags.forEach((tag) => {

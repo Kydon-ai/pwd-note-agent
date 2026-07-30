@@ -185,7 +185,7 @@ export class AssistantService {
       });
 
       for (const toolCall of response.toolCalls) {
-        const execution = await this.executeTool(toolCall);
+        const execution = await this.executeTool(toolCall, request.vaultId ?? 'default');
 
         toolTrace.push({
           tool: toolCall.name,
@@ -250,6 +250,7 @@ export class AssistantService {
   /** 调度一个模型工具调用到本地密码库能力，并返回模型可读结果。 */
   private async executeTool(
     toolCall: ToolCall,
+    vaultId: string,
   ): Promise<{ payload: Record<string, unknown>; summary: string }> {
     if (toolCall.name === 'vault_search_records') {
       const query: VaultQuery = {
@@ -258,6 +259,7 @@ export class AssistantService {
           ? toolCall.arguments.tags.map((tag) => String(tag)).filter(Boolean)
           : [],
         limit: typeof toolCall.arguments.limit === 'number' ? toolCall.arguments.limit : 6,
+        vaultId,
       };
       const records = this.vaultService.listRecordSummaries(query);
 
@@ -275,7 +277,7 @@ export class AssistantService {
       const includeSecret = Boolean(toolCall.arguments.includeSecret);
       const record = this.vaultService.getRecordById(recordId);
 
-      if (!record) {
+      if (!record || (record.vaultId ?? 'default') !== vaultId) {
         return {
           payload: {
             recordId,
@@ -303,7 +305,7 @@ export class AssistantService {
     }
 
     if (toolCall.name === 'vault_overview') {
-      const records = this.vaultService.listRecordSummaries({ limit: 200 });
+      const records = this.vaultService.listRecordSummaries({ limit: 200, vaultId });
       const tagCounts = new Map<string, number>();
 
       records.forEach((record) => {

@@ -13,14 +13,20 @@ import type {
   AssistantToolTrace,
   PasswordRecord,
   PasswordRule,
+  PasswordVault,
   StoredAppState,
   StoredPasswordRecord,
   VaultProtectionMode,
   VaultEncryptionAlgorithm,
+  VaultExportData,
+  VaultKeyDerivation,
   VaultQuery,
   VaultRecordSummary,
   VaultStatus,
 } from '../types/models';
+
+const DEFAULT_VAULT_ID = 'default';
+const DEFAULT_VAULT_NAME = 'Default 密钥库';
 
 const DEFAULT_ASSISTANT_SETTINGS: AssistantSettings = {
   preferredProvider: 'auto',
@@ -61,6 +67,7 @@ export class VaultService {
 
   /** 初始化系统库密钥、盐值，并迁移旧版明文记录。 */
   ensureReady(): void {
+    this.ensureVaultStorage();
     const settings = this.getSettings();
 
     if (settings.security && !settings.security.salt) {
@@ -194,6 +201,7 @@ export class VaultService {
     const limit = Math.max(1, Math.min(query?.limit ?? 200, 500));
 
     return sortStoredRecords(this.getStoredRecords())
+      .filter((record) => !query?.vaultId || (record.vaultId ?? DEFAULT_VAULT_ID) === query.vaultId)
       .map((record) => toSummary(record))
       .filter((record) => {
         if (tagSet.size > 0) {
@@ -239,8 +247,107 @@ export class VaultService {
     return this.store.get('pwdRecords', [] as StoredPasswordRecord[]);
   }
 
+  /** 确保旧版本数据拥有默认密码库，并为记录和会话补齐归属关系。 */
+  private ensureVaultStorage(): void {
+    const now = new Date().toISOString();
+    const rawVaults = this.store.get('vaults');
+    const vaults = Array.isArray(rawVaults)
+      ? rawVaults.map(normalizeVault).filter((vault): vault is PasswordVault => vault !== null)
+      : [];
+    if (!vaults.some((vault) => vault.id === DEFAULT_VAULT_ID)) {
+      vaults.unshift(createDefaultVault(now));
+    }
+
+    if (!Array.isArray(rawVaults) || vaults.length !== rawVaults.length) {
+      this.store.set('vaults', vaults);
+    }
+
+    const validVaultIds = new Set(vaults.map((vault) => vault.id));
+    const rawRecords = this.store.get('pwdRecords', [] as StoredPasswordRecord[]);
+    const records = Array.isArray(rawRecords)
+      ? rawRecords.map((record) => ({
+          ...record,
+          vaultId: validVaultIds.has(record.vaultId ?? '') ? record.vaultId : DEFAULT_VAULT_ID,
+          isPinned: Boolean(record.isPinned),
+        }))
+      : [];
+    if (JSON.stringify(records) !== JSON.stringify(rawRecords)) {
+      this.store.set('pwdRecords', records);
+    }
+
+    const rawSessions = this.store.get('assistantSessions', [] as AssistantSession[]);
+    const sessions = Array.isArray(rawSessions)
+      ? rawSessions.map((session) => ({
+          ...session,
+          vaultId: validVaultIds.has(session.vaultId ?? '') ? session.vaultId : DEFAULT_VAULT_ID,
+          isPinned: Boolean(session.isPinned),
+        }))
+      : [];
+    if (JSON.stringify(sessions) !== JSON.stringify(rawSessions)) {
+      this.store.set('assistantSessions', sessions);
+    }
+  }
+
+  /** 返回所有密码库，默认密码库始终排在首位。 */
+  listVaults(): PasswordVault[] {
+    this.ensureReady();
+    return this.readVaults();
+  }
+
+  /** 新增或更新密码库的名称、备注和图标。 */
+  saveVault(vault: PasswordVault): PasswordVault {
+    this.ensureReady();
+    const normalized = normalizeVault(vault);
+    if (!normalized) {
+      throw new Error('密码库信息无效');
+    }
+
+    const vaults = this.readVaults();
+    const index = vaults.findIndex((item) => item.id === normalized.id);
+    if (index === -1) {
+      vaults.push(normalized);
+    } else {
+      vaults[index] = {
+        ...vaults[index],
+        ...normalized,
+        isDefault: vaults[index].isDefault,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+    this.store.set('vaults', sortVaults(vaults));
+    return index === -1 ? normalized : vaults[index];
+  }
+
+  /** 删除非默认密码库，并将其记录和会话安全迁移到默认库。 */
+  deleteVault(id: string): boolean {
+    this.ensureReady();
+    if (id === DEFAULT_VAULT_ID) {
+      throw new Error('默认密码库不能删除');
+    }
+
+    const vaults = this.readVaults();
+    if (!vaults.some((vault) => vault.id === id)) {
+      return false;
+    }
+
+    this.store.set('vaults', vaults.filter((vault) => vault.id !== id));
+    this.store.set('pwdRecords', this.getStoredRecords().map((record) => (
+      record.vaultId === id ? { ...record, vaultId: DEFAULT_VAULT_ID } : record
+    )));
+    this.store.set('assistantSessions', this.getAssistantSessions().map((session) => (
+      session.vaultId === id ? { ...session, vaultId: DEFAULT_VAULT_ID } : session
+    )));
+    return true;
+  }
+
+  /** 返回当前密码库的规范化存储内容，避免内部调用触发初始化递归。 */
+  private readVaults(): PasswordVault[] {
+    return sortVaults(this.store.get('vaults', [createDefaultVault(new Date().toISOString())]));
+  }
+
   /** 读取最近的助手会话，并过滤掉损坏或不完整的本地数据。 */
-  getAssistantSessions(): AssistantSession[] {
+  getAssistantSessions(vaultId?: string): AssistantSession[] {
+    this.ensureReady();
     const rawSessions = this.store.get('assistantSessions', [] as AssistantSession[]);
     if (!Array.isArray(rawSessions)) {
       return [];
@@ -249,12 +356,14 @@ export class VaultService {
     return rawSessions
       .map(normalizeAssistantSession)
       .filter((session): session is AssistantSession => session !== null)
+      .filter((session) => !vaultId || (session.vaultId ?? DEFAULT_VAULT_ID) === vaultId)
       .sort(compareAssistantSessions)
       .slice(0, 50);
   }
 
   /** 保存一条助手会话，限制本地历史数量避免会话记录无限增长。 */
   saveAssistantSession(session: AssistantSession): AssistantSession {
+    this.ensureReady();
     const normalized = normalizeAssistantSession(session);
     if (!normalized) {
       throw new Error('助手会话数据无效');
@@ -272,12 +381,38 @@ export class VaultService {
     if (crypto.getCiphers().includes('chacha20-poly1305')) {
       supported.push('chacha20-poly1305');
     }
+    if (crypto.getCiphers().includes('aes-256-ctr')) {
+      supported.push('aes-256-ctr-hmac-sha256');
+    }
+    if (crypto.getCiphers().includes('aes-256-cbc')) {
+      supported.push('aes-256-cbc-hmac-sha256');
+    }
 
     return supported;
   }
 
+  /** 返回当前支持的导出密钥派生方式，供用户按安全性和兼容性选择。 */
+  getSupportedVaultKeyDerivations(): VaultKeyDerivation[] {
+    return ['scrypt', 'pbkdf2-sha512', 'pbkdf2-sha512-high'];
+  }
+
+  /** 设置记录的置顶状态，并保持密钥内容不变。 */
+  setVaultRecordPinned(id: string, pinned: boolean): boolean {
+    this.ensureReady();
+    const records = this.getStoredRecords();
+    const index = records.findIndex((record) => record.id === id);
+    if (index === -1) {
+      return false;
+    }
+
+    records[index] = { ...records[index], isPinned: pinned };
+    this.store.set('pwdRecords', sortStoredRecords(records));
+    return true;
+  }
+
   /** 删除指定的助手会话，并返回本次是否确实删除了记录。 */
   deleteAssistantSession(id: string): boolean {
+    this.ensureReady();
     const sessions = this.getAssistantSessions();
     const nextSessions = sessions.filter((session) => session.id !== id);
     if (nextSessions.length === sessions.length) {
@@ -295,40 +430,52 @@ export class VaultService {
    * algorithm: 导出文件使用的 AEAD 加密算法。
    * 返回值: 可直接写入磁盘的 JSON 字符串。
    */
-  async createEncryptedExport(password: string, algorithm: VaultEncryptionAlgorithm): Promise<string> {
+  async createEncryptedExport(
+    password: string,
+    algorithm: VaultEncryptionAlgorithm,
+    keyDerivation: VaultKeyDerivation = 'scrypt',
+    vaultIds: string[] = [],
+  ): Promise<string> {
     if (!password) {
       throw new Error('导出密码不能为空');
     }
 
     this.ensureReady();
-    const selectedAlgorithm: VaultEncryptionAlgorithm = algorithm === 'chacha20-poly1305' ? algorithm : 'aes-256-gcm';
+    const selectedAlgorithm: VaultEncryptionAlgorithm = this.getSupportedVaultAlgorithms().includes(algorithm)
+      ? algorithm
+      : 'aes-256-gcm';
     if (!this.getSupportedVaultAlgorithms().includes(selectedAlgorithm)) {
-      throw new Error('当前 Electron 运行环境不支持 ChaCha20-Poly1305，请改用 AES-256-GCM');
+      throw new Error('当前 Electron 运行环境不支持所选加密方式');
     }
-    const records = this.getDecryptedRecords();
+    const availableVaultIds = new Set(this.readVaults().map((vault) => vault.id));
+    const selectedVaultSet = new Set(vaultIds.filter((id) => availableVaultIds.has(id)));
+    const exportAllVaults = selectedVaultSet.size === 0;
+    const records = this.getDecryptedRecords().filter((record) => exportAllVaults || selectedVaultSet.has(record.vaultId ?? DEFAULT_VAULT_ID));
     if (records.some((record) => record.secretStatus === 'unavailable')) {
       throw new Error('当前密码库包含无法解密的记录，请先修复后再导出');
     }
+    const vaults = this.readVaults().filter((vault) => exportAllVaults || selectedVaultSet.has(vault.id));
+    const assistantSessions = this.getAssistantSessions().filter((session) => exportAllVaults || selectedVaultSet.has(session.vaultId ?? DEFAULT_VAULT_ID));
     const salt = crypto.randomBytes(16);
-    const iv = crypto.randomBytes(12);
-    const key = await deriveKey(password, salt.toString('hex'));
-    const cipher = createAeadCipher(selectedAlgorithm, key, iv);
+    const key = await deriveKey(password, salt.toString('hex'), keyDerivation);
     const plaintext = Buffer.from(JSON.stringify({
-      version: 3,
+      version: 4,
       exportedAt: new Date().toISOString(),
+      vaults,
       records,
+      assistantSessions,
     }), 'utf8');
-    const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+    const encrypted = encryptExportPayload(selectedAlgorithm, key, plaintext);
 
     return JSON.stringify({
       format: 'pwd-note-vault',
-      version: 1,
+      version: 2,
       algorithm: selectedAlgorithm,
-      kdf: 'scrypt',
+      kdf: keyDerivation,
       salt: salt.toString('hex'),
-      iv: iv.toString('hex'),
-      authTag: cipher.getAuthTag().toString('hex'),
-      ciphertext: ciphertext.toString('hex'),
+      iv: encrypted.iv.toString('hex'),
+      authTag: encrypted.authTag.toString('hex'),
+      ciphertext: encrypted.ciphertext.toString('hex'),
     }, null, 2);
   }
 
@@ -341,6 +488,7 @@ export class VaultService {
       version: 1,
       exportedAt: new Date().toISOString(),
       state: {
+        vaults: this.store.get('vaults', []),
         pwdRecords: this.getStoredRecords(),
         appSettings: this.store.get('appSettings'),
         assistantSessions: this.store.get('assistantSessions', []),
@@ -354,36 +502,43 @@ export class VaultService {
    * password: 导出时设置的独立密码。
    * 返回值: 经过结构校验的记录数组。
    */
-  async decryptEncryptedExport(raw: string, password: string): Promise<PasswordRecord[]> {
+  async decryptEncryptedExport(raw: string, password: string): Promise<VaultExportData> {
     if (!password) {
       throw new Error('导入密码不能为空');
     }
 
     const payload = JSON.parse(raw) as Record<string, unknown>;
-    if (payload.format !== 'pwd-note-vault' || payload.kdf !== 'scrypt') {
+    if (payload.format !== 'pwd-note-vault') {
       throw new Error('不是受支持的 Pwd Note 加密导出文件');
     }
 
-    const algorithm = payload.algorithm === 'chacha20-poly1305' ? 'chacha20-poly1305' : 'aes-256-gcm';
+    const algorithm = isVaultEncryptionAlgorithm(payload.algorithm) ? payload.algorithm : 'aes-256-gcm';
     if (!this.getSupportedVaultAlgorithms().includes(algorithm)) {
-      throw new Error('当前 Electron 运行环境不支持该 ChaCha20-Poly1305 备份，请使用支持该算法的环境导入');
+      throw new Error('当前 Electron 运行环境不支持该导出文件使用的加密方式');
     }
+    const keyDerivation = isVaultKeyDerivation(payload.kdf) ? payload.kdf : 'scrypt';
     const salt = readHexField(payload.salt, 'salt');
     const iv = readHexField(payload.iv, 'iv');
     const authTag = readHexField(payload.authTag, 'authTag');
     const ciphertext = readHexField(payload.ciphertext, 'ciphertext');
-    const key = await deriveKey(password, salt.toString('hex'));
-    const decipher = createAeadDecipher(algorithm, key, iv);
-    decipher.setAuthTag(authTag);
-    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    const key = await deriveKey(password, salt.toString('hex'), keyDerivation);
+    const decrypted = decryptExportPayload(algorithm, key, iv, authTag, ciphertext);
     const parsed = JSON.parse(decrypted.toString('utf8')) as Record<string, unknown>;
     if (!Array.isArray(parsed.records)) {
       throw new Error('导出文件中没有有效记录');
     }
 
-    return parsed.records
+    const records = parsed.records
       .map(normalizeImportedPasswordRecord)
       .filter((record): record is PasswordRecord => record !== null);
+    const vaults = Array.isArray(parsed.vaults)
+      ? parsed.vaults.map(normalizeVault).filter((vault): vault is PasswordVault => vault !== null)
+      : [createDefaultVault(new Date().toISOString())];
+    const assistantSessions = Array.isArray(parsed.assistantSessions)
+      ? parsed.assistantSessions.map(normalizeAssistantSession).filter((session): session is AssistantSession => session !== null)
+      : [];
+
+    return { vaults, records, assistantSessions };
   }
 
   /**
@@ -404,12 +559,45 @@ export class VaultService {
     return merged;
   }
 
+  /** 合并加密导入中的密码库、记录和会话，并兼容旧版单库导出文件。 */
+  mergeDecryptedExport(snapshot: VaultExportData): number {
+    this.ensureReady();
+    const currentVaultIds = new Set(this.readVaults().map((vault) => vault.id));
+    snapshot.vaults.forEach((vault) => {
+      if (!currentVaultIds.has(vault.id)) {
+        this.saveVault(vault);
+        currentVaultIds.add(vault.id);
+      }
+    });
+
+    let merged = 0;
+    snapshot.records.forEach((record) => {
+      const nextRecord = {
+        ...record,
+        vaultId: currentVaultIds.has(record.vaultId ?? '') ? record.vaultId : DEFAULT_VAULT_ID,
+      };
+      const current = this.getRecordById(nextRecord.id);
+      if (!current || Date.parse(nextRecord.updateTime ?? nextRecord.createTime) >= Date.parse(current.updateTime ?? current.createTime)) {
+        this.saveRecord(nextRecord);
+        merged += 1;
+      }
+    });
+
+    snapshot.assistantSessions.forEach((session) => {
+      this.saveAssistantSession({
+        ...session,
+        vaultId: currentVaultIds.has(session.vaultId ?? '') ? session.vaultId : DEFAULT_VAULT_ID,
+      });
+    });
+    return merged;
+  }
+
   /**
    * 解析用户定义的批量文本格式并把有效记录写入密码库。
    * raw: UTF-8 文本，首行必须为 PWD-NOTE-BATCH/1。
    * 返回值: 成功导入数与跳过数。
    */
-  importBatchText(raw: string): BatchImportResult {
+  importBatchText(raw: string, vaultId = DEFAULT_VAULT_ID): BatchImportResult {
     this.ensureReady();
     const blocks = raw.split(/\r?\n---\r?\n/);
     if (blocks.shift()?.trim() !== 'PWD-NOTE-BATCH/1') {
@@ -452,6 +640,7 @@ export class VaultService {
         },
         tags: (values.tags ?? '').split(',').map((tag) => tag.trim()).filter(Boolean),
         userName: values.username ?? 'default',
+        vaultId,
       });
       imported += 1;
     });
@@ -703,34 +892,55 @@ export class VaultService {
   }
 }
 
-/**
- * 创建支持导出格式的 AEAD 加密器。
- * algorithm: 选择 AES-GCM 或 ChaCha20-Poly1305。
- * key: scrypt 派生出的 32 字节密钥。
- * iv: 本次导出的随机初始化向量。
- * 返回值: 可获取认证标签的 Node 加密器。
- */
-function createAeadCipher(
+/** 使用选定的 AEAD 或 AES-加密后认证方式创建导出载荷。 */
+function encryptExportPayload(
   algorithm: VaultEncryptionAlgorithm,
   key: Buffer,
-  iv: Buffer,
-): crypto.CipherGCM {
-  return crypto.createCipheriv(algorithm, key, iv, algorithm === 'chacha20-poly1305' ? { authTagLength: 16 } as any : undefined) as crypto.CipherGCM;
+  plaintext: Buffer,
+): { iv: Buffer; authTag: Buffer; ciphertext: Buffer } {
+  const isAead = algorithm === 'aes-256-gcm' || algorithm === 'chacha20-poly1305';
+  const iv = crypto.randomBytes(isAead ? 12 : 16);
+  const cipher = crypto.createCipheriv(
+    algorithm === 'chacha20-poly1305' ? algorithm : algorithm.replace('-hmac-sha256', ''),
+    key,
+    iv,
+    algorithm === 'chacha20-poly1305' ? { authTagLength: 16 } as any : undefined,
+  );
+  const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const authTag = isAead
+    ? (cipher as crypto.CipherGCM).getAuthTag()
+    : crypto.createHmac('sha256', key).update(Buffer.concat([iv, ciphertext])).digest();
+
+  return { iv, authTag, ciphertext };
 }
 
-/**
- * 创建支持导出格式的 AEAD 解密器。
- * algorithm: 导出载荷声明的加密算法。
- * key: scrypt 派生出的 32 字节密钥。
- * iv: 导出载荷中的初始化向量。
- * 返回值: 可设置认证标签的 Node 解密器。
- */
-function createAeadDecipher(
+/** 校验并解密导出载荷，HMAC 模式使用加密后认证防止篡改。 */
+function decryptExportPayload(
   algorithm: VaultEncryptionAlgorithm,
   key: Buffer,
   iv: Buffer,
-): crypto.DecipherGCM {
-  return crypto.createDecipheriv(algorithm, key, iv, algorithm === 'chacha20-poly1305' ? { authTagLength: 16 } as any : undefined) as crypto.DecipherGCM;
+  authTag: Buffer,
+  ciphertext: Buffer,
+): Buffer {
+  const isAead = algorithm === 'aes-256-gcm' || algorithm === 'chacha20-poly1305';
+  if (!isAead) {
+    const expectedTag = crypto.createHmac('sha256', key).update(Buffer.concat([iv, ciphertext])).digest();
+    if (expectedTag.length !== authTag.length || !crypto.timingSafeEqual(expectedTag, authTag)) {
+      throw new Error('导出文件认证失败，密码错误或文件已被修改');
+    }
+  }
+
+  const decipher = crypto.createDecipheriv(
+    algorithm === 'chacha20-poly1305' ? algorithm : algorithm.replace('-hmac-sha256', ''),
+    key,
+    iv,
+    algorithm === 'chacha20-poly1305' ? { authTagLength: 16 } as any : undefined,
+  );
+  if (isAead) {
+    (decipher as crypto.DecipherGCM).setAuthTag(authTag);
+  }
+
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
 }
 
 /**
@@ -771,14 +981,34 @@ function normalizeImportedPasswordRecord(raw: unknown): PasswordRecord | null {
       : { minLength: 0, maxLength: 0 },
     tags: Array.isArray(raw.tags) ? raw.tags.map((tag) => String(tag)) : [],
     userName: typeof raw.userName === 'string' ? raw.userName : 'default',
+    vaultId: typeof raw.vaultId === 'string' ? raw.vaultId : DEFAULT_VAULT_ID,
+    isPinned: Boolean(raw.isPinned),
     content: raw.content,
   };
 }
 
-/** 使用 scrypt 从导出密码和随机盐派生 256 位密钥。 */
-async function deriveKey(passphrase: string, salt: string): Promise<Buffer> {
+/** 根据用户选择的 KDF 从导出密码派生 256 位密钥，提升离线暴力破解成本。 */
+async function deriveKey(
+  passphrase: string,
+  salt: string,
+  keyDerivation: VaultKeyDerivation = 'scrypt',
+): Promise<Buffer> {
+  if (keyDerivation === 'scrypt') {
+    return new Promise<Buffer>((resolve, reject) => {
+      crypto.scrypt(passphrase, Buffer.from(salt, 'hex'), 32, { N: 131072, r: 8, p: 1, maxmem: 256 * 1024 * 1024 }, (error, key) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+
+        resolve(Buffer.from(key));
+      });
+    });
+  }
+
+  const iterations = keyDerivation === 'pbkdf2-sha512-high' ? 1_200_000 : 600_000;
   return new Promise<Buffer>((resolve, reject) => {
-    crypto.scrypt(passphrase, Buffer.from(salt, 'hex'), 32, (error, key) => {
+    crypto.pbkdf2(passphrase, Buffer.from(salt, 'hex'), iterations, 32, 'sha512', (error, key) => {
       if (error) {
         reject(error);
         return;
@@ -924,6 +1154,8 @@ function normalizePasswordRecord(record: PasswordRecord): PasswordRecord {
     },
     tags: uniqueTags(record.tags ?? []),
     userName: record.userName ?? 'default',
+    vaultId: record.vaultId ?? DEFAULT_VAULT_ID,
+    isPinned: Boolean(record.isPinned),
     secretStatus: record.secretStatus === 'unavailable' ? 'unavailable' : 'ready',
     secretKeyVersion: typeof record.secretKeyVersion === 'number' ? record.secretKeyVersion : null,
     secretError: typeof record.secretError === 'string' ? record.secretError : undefined,
@@ -954,7 +1186,7 @@ function detectPasswordRules(content: string): PasswordRule[] {
 function toSummary(record: StoredPasswordRecord): VaultRecordSummary {
   return {
     id: record.id,
-    title: buildRecordTitle(record),
+    title: record.account ? maskAccount(record.account) : buildRecordTitle(record),
     preview: record.description || record.url || record.tags.join(' / ') || '未补充说明',
     createTime: record.createTime,
     isModify: record.isModify,
@@ -966,6 +1198,8 @@ function toSummary(record: StoredPasswordRecord): VaultRecordSummary {
     length: record.length,
     tags: record.tags,
     userName: record.userName,
+    vaultId: record.vaultId ?? DEFAULT_VAULT_ID,
+    isPinned: Boolean(record.isPinned),
     hasSecret: Boolean(record.secret || record.content),
   };
 }
@@ -987,6 +1221,20 @@ function buildRecordTitle(record: Pick<StoredPasswordRecord, 'account' | 'url' |
   return '未命名密钥';
 }
 
+/** 对列表标题中的账号进行长度控制和脱敏，保留少量可识别信息。 */
+function maskAccount(account: string): string {
+  if (!account) {
+    return '未命名密钥';
+  }
+
+  const suffixMatch = account.match(/(\.[^./@]+)$/);
+  const suffix = suffixMatch?.[1] ?? '';
+  const prefix = account.slice(0, Math.min(2, account.length));
+  const available = Math.max(4, account.length - prefix.length - suffix.length);
+  const stars = '*'.repeat(Math.min(8, available));
+  return `${prefix}${stars}${suffix}`;
+}
+
 /** 清理标签空白并去重，保持用户输入顺序。 */
 function uniqueTags(tags: string[]): string[] {
   return Array.from(new Set(tags.map((tag) => tag.trim()).filter(Boolean)));
@@ -995,10 +1243,67 @@ function uniqueTags(tags: string[]): string[] {
 /** 按更新时间倒序复制排序，避免修改原始数组。 */
 function sortStoredRecords(records: StoredPasswordRecord[]): StoredPasswordRecord[] {
   return [...records].sort((left, right) => {
+    if (Boolean(left.isPinned) !== Boolean(right.isPinned)) {
+      return left.isPinned ? -1 : 1;
+    }
     const leftTime = Date.parse(left.updateTime ?? left.createTime);
     const rightTime = Date.parse(right.updateTime ?? right.createTime);
     return rightTime - leftTime;
   });
+}
+
+/** 创建默认密码库，兼容首次启动和旧版本迁移。 */
+function createDefaultVault(now: string): PasswordVault {
+  return {
+    id: DEFAULT_VAULT_ID,
+    name: DEFAULT_VAULT_NAME,
+    description: '旧版本密钥和未指定归属的记录会自动保存到这里。',
+    icon: '🔐',
+    createdAt: now,
+    updatedAt: now,
+    isDefault: true,
+  };
+}
+
+/** 将用户编辑的密码库字段限制为可安全保存的结构。 */
+function normalizeVault(raw: unknown): PasswordVault | null {
+  if (!isRecord(raw) || typeof raw.id !== 'string' || typeof raw.name !== 'string') {
+    return null;
+  }
+
+  const now = new Date().toISOString();
+  return {
+    id: raw.id.trim() || DEFAULT_VAULT_ID,
+    name: raw.name.trim() || DEFAULT_VAULT_NAME,
+    description: typeof raw.description === 'string' ? raw.description.trim() : '',
+    icon: typeof raw.icon === 'string' && raw.icon ? raw.icon : '🔐',
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : now,
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : now,
+    isDefault: raw.id === DEFAULT_VAULT_ID || Boolean(raw.isDefault),
+  };
+}
+
+/** 将默认密码库固定在列表顶部，其余库按最近修改时间排序。 */
+function sortVaults(vaults: PasswordVault[]): PasswordVault[] {
+  return [...vaults].sort((left, right) => {
+    if (left.isDefault !== right.isDefault) {
+      return left.isDefault ? -1 : 1;
+    }
+    return Date.parse(right.updatedAt) - Date.parse(left.updatedAt);
+  });
+}
+
+/** 判断未知值是否为支持的导出加密算法。 */
+function isVaultEncryptionAlgorithm(value: unknown): value is VaultEncryptionAlgorithm {
+  return value === 'aes-256-gcm' ||
+    value === 'chacha20-poly1305' ||
+    value === 'aes-256-ctr-hmac-sha256' ||
+    value === 'aes-256-cbc-hmac-sha256';
+}
+
+/** 判断未知值是否为支持的导出密钥派生方式。 */
+function isVaultKeyDerivation(value: unknown): value is VaultKeyDerivation {
+  return value === 'scrypt' || value === 'pbkdf2-sha512' || value === 'pbkdf2-sha512-high';
 }
 
 /** 使用 AES-GCM 加密配置中的短敏感字段。 */
@@ -1108,6 +1413,8 @@ function normalizeAssistantSession(raw: unknown): AssistantSession | null {
     createdAt,
     updatedAt,
     messages,
+    vaultId: typeof raw.vaultId === 'string' ? raw.vaultId : DEFAULT_VAULT_ID,
+    isPinned: Boolean(raw.isPinned),
   };
 }
 
@@ -1153,6 +1460,7 @@ function normalizeAssistantAction(raw: unknown): AssistantAction | null {
         ...(typeof raw.query.text === 'string' ? { text: raw.query.text } : {}),
         ...(Array.isArray(raw.query.tags) ? { tags: raw.query.tags.filter((tag): tag is string => typeof tag === 'string') } : {}),
         ...(typeof raw.query.limit === 'number' ? { limit: raw.query.limit } : {}),
+        ...(typeof raw.query.vaultId === 'string' ? { vaultId: raw.query.vaultId } : {}),
       },
       label: raw.label,
     };
@@ -1181,5 +1489,8 @@ function isAssistantProvider(value: unknown): value is AssistantProviderKind {
 
 /** 按最后更新时间倒序排列助手会话。 */
 function compareAssistantSessions(left: AssistantSession, right: AssistantSession): number {
+  if (Boolean(left.isPinned) !== Boolean(right.isPinned)) {
+    return left.isPinned ? -1 : 1;
+  }
   return Date.parse(right.updatedAt) - Date.parse(left.updatedAt);
 }

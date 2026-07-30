@@ -1,4 +1,4 @@
-import { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ChangeEventHandler, type KeyboardEvent, type ReactNode } from 'react';
+import { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ChangeEvent, type ChangeEventHandler, type KeyboardEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 type UrlProtocol = 'https://' | 'http://';
@@ -17,6 +17,7 @@ interface RecordDraft {
   urlAddress: string;
   tagsText: string;
   userName: string;
+  vaultId: string;
   minLength: number;
   maxLength: number;
   secretStatus?: SecretMaterialStatus;
@@ -44,6 +45,10 @@ interface UiChatMessage extends AssistantChatMessage {
 interface ConfirmDialogState extends ConfirmMessage {
   resolve: (confirmed: boolean) => void;
 }
+
+interface VaultEditorDraft extends PasswordVault {}
+
+const BUILT_IN_VAULT_ICONS = ['🔐', '🗝️', '💼', '🏠', '🛡️', '☁️', '💳', '🧪'];
 
 const ASSISTANT_GREETING = '可以直接问我密码库里的记录，我会先理解目录和标签，再给出可执行的建议。';
 const BATCH_IMPORT_TEMPLATE = `PWD-NOTE-BATCH/1
@@ -112,7 +117,12 @@ function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [showBatchImportModal, setShowBatchImportModal] = useState(false);
+  const [showVaultManager, setShowVaultManager] = useState(false);
   const [batchImportText, setBatchImportText] = useState('');
+  const [vaults, setVaults] = useState<PasswordVault[]>([]);
+  const [activeVaultId, setActiveVaultId] = useState('default');
+  const [vaultSearchInput, setVaultSearchInput] = useState('');
+  const [vaultEditorDraft, setVaultEditorDraft] = useState<VaultEditorDraft | null>(null);
   const [isSecretVisible, setIsSecretVisible] = useState(false);
   const [isAssistantOpen, setIsAssistantOpen] = useState(false);
   const [recordSummaries, setRecordSummaries] = useState<VaultRecordSummary[]>([]);
@@ -132,6 +142,9 @@ function App() {
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
   const [vaultAlgorithm, setVaultAlgorithm] = useState<VaultEncryptionAlgorithm>('aes-256-gcm');
   const [supportedVaultAlgorithms, setSupportedVaultAlgorithms] = useState<VaultEncryptionAlgorithm[]>(['aes-256-gcm']);
+  const [vaultKeyDerivation, setVaultKeyDerivation] = useState<VaultKeyDerivation>('scrypt');
+  const [supportedVaultKeyDerivations, setSupportedVaultKeyDerivations] = useState<VaultKeyDerivation[]>(['scrypt']);
+  const [exportVaultIds, setExportVaultIds] = useState<string[]>(['default']);
   const [transferPassword, setTransferPassword] = useState('');
   const [isTransferPasswordVisible, setIsTransferPasswordVisible] = useState(false);
   const [isVaultDirectoryVisible, setIsVaultDirectoryVisible] = useState(true);
@@ -160,6 +173,17 @@ function App() {
   );
   const isUnlocked = status?.unlocked ?? false;
   const hasUnavailableSecret = draft.secretStatus === 'unavailable';
+  const activeVault = useMemo(
+    () => vaults.find((vault) => vault.id === activeVaultId) ?? vaults[0] ?? null,
+    [activeVaultId, vaults],
+  );
+  const filteredVaults = useMemo(() => {
+    const query = vaultSearchInput.trim().toLowerCase();
+    if (!query) {
+      return vaults;
+    }
+    return vaults.filter((vault) => `${vault.name} ${vault.description}`.toLowerCase().includes(query));
+  }, [vaultSearchInput, vaults]);
 
   /** 保存助手会话，使用 ref 读取最新数据以避免流式订阅捕获旧闭包。 */
   const persistAssistantSession = useCallback(async (sessionId: string, messages: UiChatMessage[], titleHint: string): Promise<void> => {
@@ -172,6 +196,8 @@ function App() {
         : titleHint.trim().slice(0, 32) || '新会话',
       createdAt: previous?.createdAt ?? now,
       updatedAt: now,
+      vaultId: activeVaultId,
+      isPinned: previous?.isPinned,
       messages: messages.map(({ role, content, toolCallId, name, actions, toolTrace, provider, model }) => ({
         role,
         content,
@@ -214,6 +240,7 @@ function App() {
     const records = await window.electronAPI.listVaultRecords({
       text: queryText,
       limit: 200,
+      vaultId: activeVaultId,
     });
     setRecordSummaries(records);
     startTransition(() => {
@@ -226,15 +253,16 @@ function App() {
       });
     });
     return records;
-  }, [isUnlocked]);
+  }, [activeVaultId, isUnlocked]);
 
   useEffect(() => {
     let cancelled = false;
 
     void (async () => {
-      const [nextStatus, nextSettings] = await Promise.all([
+      const [nextStatus, nextSettings, nextVaults] = await Promise.all([
         window.electronAPI.getVaultStatus(),
         window.electronAPI.getVaultSettings(),
+        window.electronAPI.listVaults(),
       ]);
 
       if (cancelled) {
@@ -244,12 +272,17 @@ function App() {
       setStatus(nextStatus);
       setSettings(nextSettings);
       setSettingsDraft(nextSettings);
+      setVaults(nextVaults);
+      setActiveVaultId((current) => nextVaults.some((vault) => vault.id === current) ? current : nextVaults[0]?.id ?? 'default');
+      setExportVaultIds((current) => current.filter((id) => nextVaults.some((vault) => vault.id === id)).length > 0
+        ? current.filter((id) => nextVaults.some((vault) => vault.id === id))
+        : nextVaults.map((vault) => vault.id));
     })();
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [activeVaultId]);
 
   useEffect(() => {
     void window.electronAPI.getSupportedVaultAlgorithms()
@@ -261,6 +294,15 @@ function App() {
         setSupportedVaultAlgorithms(['aes-256-gcm']);
         setVaultAlgorithm('aes-256-gcm');
       });
+    void window.electronAPI.getSupportedVaultKeyDerivations()
+      .then((derivations) => {
+        setSupportedVaultKeyDerivations(derivations);
+        setVaultKeyDerivation((current) => derivations.includes(current) ? current : derivations[0] ?? 'scrypt');
+      })
+      .catch(() => {
+        setSupportedVaultKeyDerivations(['scrypt']);
+        setVaultKeyDerivation('scrypt');
+      });
   }, []);
 
   useEffect(() => {
@@ -268,7 +310,7 @@ function App() {
 
     void (async () => {
       try {
-        const sessions = await window.electronAPI.listAssistantSessions();
+        const sessions = await window.electronAPI.listAssistantSessions(activeVaultId);
         if (cancelled) {
           return;
         }
@@ -280,6 +322,10 @@ function App() {
           currentAssistantSessionIdRef.current = latest.id;
           setCurrentAssistantSessionId(latest.id);
           setChatMessages(sessionMessagesToUi(latest.messages));
+        } else {
+          currentAssistantSessionIdRef.current = null;
+          setCurrentAssistantSessionId(null);
+          setChatMessages([createAssistantGreeting()]);
         }
       } catch (error) {
         window.electronAPI.showTip('error', error instanceof Error ? error.message : '读取助手会话失败');
@@ -289,7 +335,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [activeVaultId]);
 
   useEffect(() => {
     if (!currentAssistantSessionId || chatMessages.length === 0) {
@@ -368,6 +414,7 @@ function App() {
       const records = await window.electronAPI.listVaultRecords({
         text: deferredSearchInput,
         limit: 200,
+        vaultId: activeVaultId,
       });
 
       if (cancelled || requestId !== listRequestIdRef.current) {
@@ -389,7 +436,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [deferredSearchInput, isUnlocked]);
+  }, [activeVaultId, deferredSearchInput, isUnlocked]);
 
   useEffect(() => {
     if (!isUnlocked) {
@@ -397,7 +444,7 @@ function App() {
     }
 
     if (!selectedRecordId) {
-      setDraft(createEmptyDraft());
+      setDraft(createEmptyDraft(activeVaultId));
       return;
     }
 
@@ -504,7 +551,7 @@ function App() {
       setRecordSummaries(remaining);
       setSelectedRecordId(remaining[0]?.id ?? null);
       if (remaining.length === 0) {
-        setDraft(createEmptyDraft());
+        setDraft(createEmptyDraft(activeVaultId));
       }
       window.electronAPI.showTip('success', '密钥已删除');
     } finally {
@@ -597,6 +644,7 @@ function App() {
     try {
       const { requestId } = await window.electronAPI.startAssistantChat({
         provider: settings.assistant.preferredProvider,
+        vaultId: activeVaultId,
         messages: [...chatMessages, userMessage].map((message) => ({
           role: message.role,
           content: message.content,
@@ -664,8 +712,161 @@ function App() {
   function handleNewRecord(): void {
     startTransition(() => {
       setSelectedRecordId(null);
-      setDraft(createEmptyDraft());
+      setDraft(createEmptyDraft(activeVaultId));
     });
+  }
+
+  /** 切换密钥记录的置顶状态并刷新当前目录顺序。 */
+  async function handleToggleRecordPinned(record: VaultRecordSummary): Promise<void> {
+    try {
+      await window.electronAPI.setVaultRecordPinned(record.id, !record.isPinned);
+      await refreshRecords(deferredSearchInput);
+    } catch (error) {
+      window.electronAPI.showTip('error', error instanceof Error ? error.message : '更新置顶状态失败');
+    }
+  }
+
+  /** 保存会话的置顶状态，不修改会话消息内容。 */
+  async function handleToggleSessionPinned(session: AssistantSession): Promise<void> {
+    try {
+      const saved = await window.electronAPI.saveAssistantSession({ ...session, isPinned: !session.isPinned });
+      const nextSessions = [saved, ...assistantSessionsRef.current.filter((item) => item.id !== saved.id)]
+        .sort((left, right) => Number(Boolean(right.isPinned)) - Number(Boolean(left.isPinned)) || Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
+      assistantSessionsRef.current = nextSessions;
+      setAssistantSessions(nextSessions);
+    } catch (error) {
+      window.electronAPI.showTip('error', error instanceof Error ? error.message : '更新会话置顶状态失败');
+    }
+  }
+
+  /** 打开密码库管理器并同步最新的密码库清单。 */
+  async function handleOpenVaultManager(): Promise<void> {
+    try {
+      const nextVaults = await window.electronAPI.listVaults();
+      setVaults(nextVaults);
+      setShowVaultManager(true);
+    } catch (error) {
+      window.electronAPI.showTip('error', error instanceof Error ? error.message : '读取密码库失败');
+    }
+  }
+
+  /** 切换当前密码库，并让记录目录和会话历史自动刷新。 */
+  function handleSelectVault(vault: PasswordVault): void {
+    setActiveVaultId(vault.id);
+    setSelectedRecordId(null);
+    setDraft(createEmptyDraft(vault.id));
+    setCurrentAssistantSessionId(null);
+    currentAssistantSessionIdRef.current = null;
+    setChatMessages([createAssistantGreeting()]);
+    setAssistantView('chat');
+    setShowVaultManager(false);
+  }
+
+  /** 新建一个密码库编辑草稿。 */
+  function handleNewVault(): void {
+    setVaultEditorDraft(createEmptyVaultDraft());
+  }
+
+  /** 打开现有密码库的编辑状态。 */
+  function handleEditVault(vault: PasswordVault): void {
+    setVaultEditorDraft({ ...vault });
+  }
+
+  /** 读取用户选择的图标并裁剪为 1:1 data URL，保证不同尺寸资源显示一致。 */
+  function handleVaultIconUpload(event: ChangeEvent<HTMLInputElement>): void {
+    const file = event.currentTarget.files?.[0];
+    if (!file || !file.type.startsWith('image/')) {
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        const image = new Image();
+        image.onload = () => {
+          const size = Math.min(image.naturalWidth, image.naturalHeight);
+          const canvas = document.createElement('canvas');
+          canvas.width = 256;
+          canvas.height = 256;
+          const context = canvas.getContext('2d');
+          if (!context) {
+            return;
+          }
+          context.drawImage(
+            image,
+            (image.naturalWidth - size) / 2,
+            (image.naturalHeight - size) / 2,
+            size,
+            size,
+            0,
+            0,
+            256,
+            256,
+          );
+          setVaultEditorDraft((current) => current ? { ...current, icon: canvas.toDataURL('image/png') } : current);
+        };
+        image.src = reader.result;
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  /** 保存密码库编辑草稿并刷新左侧导航。 */
+  async function handleSaveVault(): Promise<void> {
+    if (!vaultEditorDraft?.name.trim()) {
+      window.electronAPI.showTip('warn', '密码库名称不能为空');
+      return;
+    }
+
+    try {
+      const saved = await window.electronAPI.saveVault({
+        ...vaultEditorDraft,
+        name: vaultEditorDraft.name.trim(),
+        description: vaultEditorDraft.description.trim(),
+        updatedAt: new Date().toISOString(),
+      });
+      setVaults((current) => [...current.filter((vault) => vault.id !== saved.id), saved]);
+      setVaultEditorDraft(null);
+      window.electronAPI.showTip('success', '密码库已保存');
+    } catch (error) {
+      window.electronAPI.showTip('error', error instanceof Error ? error.message : '保存密码库失败');
+    }
+  }
+
+  /** 删除密码库前进行确认，记录和会话会迁移到默认密码库。 */
+  async function handleDeleteVault(vault: PasswordVault): Promise<void> {
+    if (vault.isDefault) {
+      window.electronAPI.showTip('warn', '默认密码库不能删除');
+      return;
+    }
+
+    const confirmed = await requestConfirmation({
+      title: '删除密码库',
+      message: `确定要删除“${vault.name}”吗？`,
+      detail: '其中的密钥记录和会话会迁移到默认密码库，不会直接丢失。',
+    });
+    if (!confirmed) {
+      return;
+    }
+
+    try {
+      await window.electronAPI.deleteVault(vault.id);
+      const nextVaults = await window.electronAPI.listVaults();
+      setVaults(nextVaults);
+      if (activeVaultId === vault.id) {
+        handleSelectVault(nextVaults[0] ?? createDefaultVaultDraft());
+      }
+      window.electronAPI.showTip('success', '密码库已删除，数据已迁移到默认密码库');
+    } catch (error) {
+      window.electronAPI.showTip('error', error instanceof Error ? error.message : '删除密码库失败');
+    }
+  }
+
+  /** 切换单个密码库是否包含在加密导出范围内。 */
+  function toggleExportVault(vaultId: string): void {
+    setExportVaultIds((current) => current.includes(vaultId)
+      ? current.filter((id) => id !== vaultId)
+      : [...current, vaultId]);
   }
 
   /** 隐藏或显示左侧密钥目录，并在重新显示时刷新目录。 */
@@ -821,9 +1022,18 @@ function App() {
       window.electronAPI.showTip('warn', '请先填写备份密码');
       return;
     }
+    if (exportVaultIds.length === 0) {
+      window.electronAPI.showTip('warn', '请至少选择一个需要导出的密码库');
+      return;
+    }
 
     try {
-      const success = await window.electronAPI.exportVault({ password, algorithm: vaultAlgorithm });
+      const success = await window.electronAPI.exportVault({
+        password,
+        algorithm: vaultAlgorithm,
+        keyDerivation: vaultKeyDerivation,
+        vaultIds: exportVaultIds,
+      });
       window.electronAPI.showTip(success ? 'success' : 'warn', success ? '加密密码库已导出' : '导出已取消');
     } finally {
       setTransferPassword('');
@@ -842,7 +1052,12 @@ function App() {
     }
 
     try {
-      const success = await window.electronAPI.importVault({ password, algorithm: vaultAlgorithm });
+      const success = await window.electronAPI.importVault({
+        password,
+        algorithm: vaultAlgorithm,
+        keyDerivation: vaultKeyDerivation,
+        vaultIds: [],
+      });
       if (success) {
         await refreshRecords(deferredSearchInput);
       }
@@ -870,7 +1085,7 @@ function App() {
     }
 
     try {
-      const result = await window.electronAPI.importBatchText(batchImportText);
+      const result = await window.electronAPI.importBatchText(batchImportText, activeVaultId);
       if (result.imported > 0) {
         await refreshRecords(deferredSearchInput);
       }
@@ -950,6 +1165,15 @@ function App() {
           >
             <span aria-hidden="true">◆</span>
           </button>
+          <button
+            type="button"
+            className="rail-button"
+            onClick={() => void handleOpenVaultManager()}
+            aria-label="管理密码库"
+            title="管理密码库"
+          >
+            <span aria-hidden="true">▦</span>
+          </button>
           <div className="rail-spacer" />
           <button
             type="button"
@@ -969,7 +1193,7 @@ function App() {
             <div className="panel-head">
               <div>
                 {/* <p className="eyebrow">Vault Index</p> */}
-                <h2>密钥目录</h2>
+                <h2>{activeVault ? `${activeVault.icon.startsWith('data:') ? '🖼️' : activeVault.icon} ${activeVault.name}` : '密钥目录'}</h2>
               </div>
               <div className="directory-head-actions">
                 <span className="count-badge">{recordSummaries.length}</span>
@@ -979,17 +1203,17 @@ function App() {
               </div>
             </div>
             <div className="search-box">
-              <input
-                type="text"
+              <ClearableInput
                 value={searchInput}
                 onChange={(event) => setSearchInput(event.currentTarget.value)}
+                onClear={() => setSearchInput('')}
                 placeholder="搜索账号、域名、标签、说明"
               />
             </div>
             <div className="record-list">
               {recordSummaries.map((record) => (
+                <div key={record.id} className="record-item-row">
                 <button
-                  key={record.id}
                   type="button"
                   className={selectedRecordId === record.id ? 'record-item active' : 'record-item'}
                   onClick={() => {
@@ -1011,6 +1235,16 @@ function App() {
                     ))}
                   </div>
                 </button>
+                <button
+                  type="button"
+                  className={record.isPinned ? 'record-pin-button pinned' : 'record-pin-button'}
+                  onClick={() => void handleToggleRecordPinned(record)}
+                  aria-label={record.isPinned ? '取消置顶密钥' : '置顶密钥'}
+                  title={record.isPinned ? '取消置顶' : '置顶'}
+                >
+                  {record.isPinned ? '★' : '☆'}
+                </button>
+                </div>
               ))}
               {recordSummaries.length === 0 && (
                 <div className="empty-block">
@@ -1053,16 +1287,17 @@ function App() {
                         value={draft.account}
                         onChange={(event) => updateDraft('account', event.currentTarget.value)}
                         onCopy={() => void handleCopyField(draft.account, '账户名')}
+                        onClear={() => updateDraft('account', '')}
                         copyLabel="账户名"
                         placeholder="例如：GitHub / 公司邮箱 / 生产数据库"
                       />
                     </Field>
 
                     <Field label="标签">
-                      <input
-                        type="text"
+                      <ClearableInput
                         value={draft.tagsText}
                         onChange={(event) => updateDraft('tagsText', event.currentTarget.value)}
+                        onClear={() => updateDraft('tagsText', '')}
                         placeholder="例如：工作, 支付, 重要"
                       />
                     </Field>
@@ -1078,6 +1313,16 @@ function App() {
                           autoComplete="new-password"
                         />
                         <div className="secret-actions">
+                          <button
+                            type="button"
+                            className="ghost-button secret-action-button clear-action-button"
+                            onClick={() => updateDraft('content', '')}
+                            aria-label="清空密钥"
+                            title="清空密钥"
+                            disabled={!draft.content}
+                          >
+                            ×
+                          </button>
                           <button
                             type="button"
                             className="ghost-button secret-action-button icon-action-button"
@@ -1115,6 +1360,7 @@ function App() {
                           value={draft.urlAddress}
                           onChange={(event) => syncUrlInput(event.currentTarget.value)}
                           onCopy={() => void handleCopyField(buildUrl(draft.urlProtocol, draft.urlAddress), '网址')}
+                          onClear={() => updateDraft('urlAddress', '')}
                           copyLabel="网址"
                           placeholder="example.com/login"
                         />
@@ -1122,10 +1368,11 @@ function App() {
                     </Field>
 
                     <Field label="说明" full>
-                      <textarea
+                      <ClearableTextarea
                         className="description-textarea"
                         value={draft.description}
                         onChange={(event) => updateDraft('description', event.currentTarget.value)}
+                        onClear={() => updateDraft('description', '')}
                         rows={4}
                         placeholder="记录用途、注意事项、对应环境、轮换说明"
                       />
@@ -1307,16 +1554,21 @@ function App() {
                 </div>
                 <div className="session-list">
                   {assistantSessions.map((session) => (
-                    <button
-                      type="button"
-                      key={session.id}
-                      className={session.id === currentAssistantSessionId ? 'session-item active' : 'session-item'}
-                      onClick={() => handleSelectAssistantSession(session)}
-                      disabled={isBusy}
-                    >
-                      <strong>{session.title}</strong>
-                      <span>{formatTime(session.updatedAt)}</span>
-                    </button>
+                    <div key={session.id} className={session.id === currentAssistantSessionId ? 'session-item active' : 'session-item'}>
+                      <button type="button" className="session-select-button" onClick={() => handleSelectAssistantSession(session)} disabled={isBusy}>
+                        <strong>{session.title}</strong>
+                        <span>{formatTime(session.updatedAt)}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={session.isPinned ? 'session-pin-button pinned' : 'session-pin-button'}
+                        onClick={() => void handleToggleSessionPinned(session)}
+                        aria-label={session.isPinned ? '取消置顶会话' : '置顶会话'}
+                        title={session.isPinned ? '取消置顶' : '置顶'}
+                      >
+                        {session.isPinned ? '★' : '☆'}
+                      </button>
+                    </div>
                   ))}
                   {assistantSessions.length === 0 && <span className="session-empty">发送第一条消息后，会话会自动记录在这里。</span>}
                 </div>
@@ -1364,10 +1616,11 @@ function App() {
               </div>
 
               <div className="chat-compose">
-                <textarea
+                <ClearableTextarea
                   rows={2}
                   value={chatInput}
                   onChange={(event) => setChatInput(event.currentTarget.value)}
+                  onClear={() => setChatInput('')}
                   onKeyDown={handleChatKeyDown}
                   placeholder="例如：帮我找出支付相关的密钥，并打开最可能要改的那一条"
                 />
@@ -1396,12 +1649,102 @@ function App() {
         </button>
       )}
 
+      {showVaultManager && (
+        <div className="modal-backdrop" role="presentation" onClick={() => setShowVaultManager(false)}>
+          <div className="vault-manager-dialog panel" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
+            <div className="panel-head">
+              <div>
+                <p className="eyebrow">Vault Manager</p>
+                <h2>密码库管理</h2>
+              </div>
+              <button type="button" className="icon-button" onClick={() => setShowVaultManager(false)} aria-label="关闭密码库管理">×</button>
+            </div>
+            <div className="vault-manager-toolbar">
+              <ClearableInput
+                value={vaultSearchInput}
+                onChange={(event) => setVaultSearchInput(event.currentTarget.value)}
+                onClear={() => setVaultSearchInput('')}
+                placeholder="搜索密码库名称或备注"
+              />
+              <button type="button" className="primary-button" onClick={handleNewVault}>新增密码库</button>
+            </div>
+            <div className="vault-manager-body">
+              <div className="vault-manager-list">
+                {filteredVaults.map((vault) => (
+                  <article key={vault.id} className={vault.id === activeVaultId ? 'vault-card active' : 'vault-card'}>
+                    <button type="button" className="vault-card-main" onClick={() => handleSelectVault(vault)}>
+                      <span className="vault-card-icon">
+                        {vault.icon.startsWith('data:') ? <img src={vault.icon} alt="" /> : vault.icon}
+                      </span>
+                      <span className="vault-card-copy">
+                        <strong>{vault.name}</strong>
+                        <small>{vault.description || '暂无备注'}</small>
+                      </span>
+                    </button>
+                    <div className="vault-card-actions">
+                      <button type="button" className="ghost-button" onClick={() => handleEditVault(vault)}>编辑</button>
+                      <button type="button" className="ghost-button danger" disabled={vault.isDefault} onClick={() => void handleDeleteVault(vault)}>删除</button>
+                    </div>
+                  </article>
+                ))}
+                {filteredVaults.length === 0 && <div className="empty-block">没有匹配的密码库</div>}
+              </div>
+              {vaultEditorDraft && (
+                <section className="vault-editor-card">
+                  <div className="settings-section-head">
+                    <div>
+                      <h3>{vaultEditorDraft.isDefault ? '编辑默认密码库' : '编辑密码库'}</h3>
+                      <p>每个密码库拥有独立的密钥目录和 AI 会话历史。</p>
+                    </div>
+                    <button type="button" className="icon-button" onClick={() => setVaultEditorDraft(null)} aria-label="取消编辑密码库">×</button>
+                  </div>
+                  <Field label="名称">
+                    <ClearableInput
+                      value={vaultEditorDraft.name}
+                      onChange={(event) => setVaultEditorDraft((current) => current ? { ...current, name: event.currentTarget.value } : current)}
+                      onClear={() => setVaultEditorDraft((current) => current ? { ...current, name: '' } : current)}
+                      placeholder="例如：个人、工作、实验室"
+                    />
+                  </Field>
+                  <Field label="备注">
+                    <ClearableTextarea
+                      value={vaultEditorDraft.description}
+                      onChange={(event) => setVaultEditorDraft((current) => current ? { ...current, description: event.currentTarget.value } : current)}
+                      onClear={() => setVaultEditorDraft((current) => current ? { ...current, description: '' } : current)}
+                      rows={3}
+                      placeholder="说明这个密码库的用途"
+                    />
+                  </Field>
+                  <div className="field">
+                    <span>图标</span>
+                    <div className="vault-icon-picker">
+                      {BUILT_IN_VAULT_ICONS.map((icon) => (
+                        <button type="button" key={icon} className={vaultEditorDraft.icon === icon ? 'vault-icon-option active' : 'vault-icon-option'} onClick={() => setVaultEditorDraft((current) => current ? { ...current, icon } : current)}>{icon}</button>
+                      ))}
+                      <label className="vault-icon-upload">
+                        上传 1:1 图片
+                        <input type="file" accept="image/*" onChange={handleVaultIconUpload} />
+                      </label>
+                    </div>
+                    {vaultEditorDraft.icon.startsWith('data:') && <img className="vault-custom-icon-preview" src={vaultEditorDraft.icon} alt="自定义密码库图标预览" />}
+                  </div>
+                  <div className="action-row vault-editor-actions">
+                    <button type="button" className="primary-button" onClick={() => void handleSaveVault()}>保存密码库</button>
+                    <button type="button" className="ghost-button" onClick={() => setVaultEditorDraft(null)}>取消</button>
+                  </div>
+                </section>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {showSettings && settingsDraft && (
         <div className="modal-backdrop" role="presentation" onClick={() => setShowSettings(false)}>
           <div className="settings-dialog panel" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
             <div className="panel-head">
               <div>
-                <p className="eyebrow">Workspace Settings</p>
+                {/* <p className="eyebrow">Workspace Settings</p> */}
                 <h2>用户配置</h2>
               </div>
               <button type="button" className="icon-button" onClick={() => setShowSettings(false)} aria-label="关闭设置">
@@ -1430,6 +1773,16 @@ function App() {
                     <div className="secret-actions">
                       <button
                         type="button"
+                        className="ghost-button secret-action-button clear-action-button"
+                        onClick={() => setTransferPassword('')}
+                        aria-label="清空备份密码"
+                        title="清空备份密码"
+                        disabled={!transferPassword}
+                      >
+                        ×
+                      </button>
+                      <button
+                        type="button"
                         className="ghost-button secret-action-button icon-action-button"
                         onClick={() => setIsTransferPasswordVisible((visible) => !visible)}
                         aria-label={isTransferPasswordVisible ? '隐藏备份密码' : '显示备份密码'}
@@ -1451,8 +1804,32 @@ function App() {
                         ? 'ChaCha20-Poly1305'
                         : 'ChaCha20-Poly1305（当前运行环境不支持）'}
                     </option>
+                    <option value="aes-256-ctr-hmac-sha256" disabled={!supportedVaultAlgorithms.includes('aes-256-ctr-hmac-sha256')}>AES-256-CTR + HMAC-SHA256</option>
+                    <option value="aes-256-cbc-hmac-sha256" disabled={!supportedVaultAlgorithms.includes('aes-256-cbc-hmac-sha256')}>AES-256-CBC + HMAC-SHA256</option>
                   </select>
                 </Field>
+                <Field label="密钥派生方式">
+                  <select value={vaultKeyDerivation} onChange={(event) => setVaultKeyDerivation(event.currentTarget.value as VaultKeyDerivation)}>
+                    <option value="scrypt" disabled={!supportedVaultKeyDerivations.includes('scrypt')}>scrypt（推荐）</option>
+                    <option value="pbkdf2-sha512" disabled={!supportedVaultKeyDerivations.includes('pbkdf2-sha512')}>PBKDF2-SHA512</option>
+                    <option value="pbkdf2-sha512-high" disabled={!supportedVaultKeyDerivations.includes('pbkdf2-sha512-high')}>PBKDF2-SHA512（高强度）</option>
+                  </select>
+                </Field>
+                <div className="vault-export-selector">
+                  <span>导出密码库</span>
+                  <div className="vault-export-options">
+                    {vaults.map((vault) => (
+                      <label key={vault.id} className="toggle-line vault-export-option">
+                        <input
+                          type="checkbox"
+                          checked={exportVaultIds.includes(vault.id)}
+                          onChange={() => toggleExportVault(vault.id)}
+                        />
+                        <span>{vault.icon.startsWith('data:') ? '🖼️' : vault.icon} {vault.name}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
                 <div className="settings-button-row">
                   <button type="button" className="primary-button" onClick={() => void handleExportVault()}>
                     导出加密库
@@ -1497,9 +1874,10 @@ function App() {
                 <div className="field">
                   <span>存储位置</span>
                   <div className="directory-picker-row">
-                    <input
-                      type="text"
+                    <ClearableInput
                       value={settingsDraft.autoBackup.directory}
+                      onChange={() => undefined}
+                      onClear={() => updateAutoBackupSettings({ directory: '' })}
                       placeholder="请先选择备份文件夹"
                       readOnly
                     />
@@ -1539,9 +1917,10 @@ function App() {
               </Field>
 
               <Field label="系统提示词" full>
-                <textarea
+                <ClearableTextarea
                   rows={4}
                   value={settingsDraft.assistant.systemPrompt}
+                  onClear={() => setSettingsDraft((current) => current ? { ...current, assistant: { ...current.assistant, systemPrompt: '' } } : current)}
                   onChange={(event) => {
                     const systemPrompt = event.currentTarget.value;
 
@@ -1584,17 +1963,17 @@ function App() {
                 />
               </Field>
 
-              <div className="settings-column settings-wide security-note">
+              {/* <div className="settings-column settings-wide security-note">
                 <h3>助手隐私边界</h3>
                 <p>无论使用云端模型还是本地 Ollama，工具只会提供元数据与基于数据库盐计算的不可逆指纹，密钥明文始终留在本地。</p>
-              </div>
+              </div> */}
 
               <div className="settings-column">
                 <h3>云端 LLM</h3>
                 <Field label="Base URL">
-                  <input
-                    type="text"
+                  <ClearableInput
                     value={settingsDraft.assistant.cloud.baseUrl}
+                    onClear={() => setSettingsDraft((current) => current ? { ...current, assistant: { ...current.assistant, cloud: { ...current.assistant.cloud, baseUrl: '' } } } : current)}
                     onChange={(event) => {
                       const baseUrl = event.currentTarget.value;
 
@@ -1616,9 +1995,9 @@ function App() {
                   />
                 </Field>
                 <Field label="Model">
-                  <input
-                    type="text"
+                  <ClearableInput
                     value={settingsDraft.assistant.cloud.model}
+                    onClear={() => setSettingsDraft((current) => current ? { ...current, assistant: { ...current.assistant, cloud: { ...current.assistant.cloud, model: '' } } } : current)}
                     onChange={(event) => {
                       const model = event.currentTarget.value;
 
@@ -1640,9 +2019,10 @@ function App() {
                   />
                 </Field>
                 <Field label="API Key">
-                  <input
+                  <ClearableInput
                     type="password"
                     value={settingsDraft.assistant.cloud.apiKey}
+                    onClear={() => setSettingsDraft((current) => current ? { ...current, assistant: { ...current.assistant, cloud: { ...current.assistant.cloud, apiKey: '' } } } : current)}
                     onChange={(event) => {
                       const apiKey = event.currentTarget.value;
 
@@ -1668,9 +2048,9 @@ function App() {
               <div className="settings-column">
                 <h3>本地 Ollama</h3>
                 <Field label="Base URL">
-                  <input
-                    type="text"
+                  <ClearableInput
                     value={settingsDraft.assistant.ollama.baseUrl}
+                    onClear={() => setSettingsDraft((current) => current ? { ...current, assistant: { ...current.assistant, ollama: { ...current.assistant.ollama, baseUrl: '' } } } : current)}
                     onChange={(event) => {
                       const baseUrl = event.currentTarget.value;
 
@@ -1692,9 +2072,9 @@ function App() {
                   />
                 </Field>
                 <Field label="Model">
-                  <input
-                    type="text"
+                  <ClearableInput
                     value={settingsDraft.assistant.ollama.model}
+                    onClear={() => setSettingsDraft((current) => current ? { ...current, assistant: { ...current.assistant, ollama: { ...current.assistant.ollama, model: '' } } } : current)}
                     onChange={(event) => {
                       const model = event.currentTarget.value;
 
@@ -1716,9 +2096,9 @@ function App() {
                   />
                 </Field>
                 <Field label="Keep Alive">
-                  <input
-                    type="text"
+                  <ClearableInput
                     value={settingsDraft.assistant.ollama.keepAlive}
+                    onClear={() => setSettingsDraft((current) => current ? { ...current, assistant: { ...current.assistant, ollama: { ...current.assistant.ollama, keepAlive: '' } } } : current)}
                     onChange={(event) => {
                       const keepAlive = event.currentTarget.value;
 
@@ -1814,7 +2194,7 @@ function App() {
           >
             <div className="panel-head">
               <div>
-                <p className="eyebrow">Batch Import</p>
+                {/* <p className="eyebrow">Batch Import</p> */}
                 <h2 id="batch-import-title">批量新增密钥</h2>
               </div>
               <button
@@ -1835,10 +2215,11 @@ function App() {
                 复制模板
               </button>
             </div>
-            <textarea
+            <ClearableTextarea
               className="batch-import-textarea"
               value={batchImportText}
               onChange={(event) => setBatchImportText(event.currentTarget.value)}
+              onClear={() => setBatchImportText('')}
               placeholder={BATCH_IMPORT_TEMPLATE}
               spellCheck={false}
             />
@@ -2149,6 +2530,40 @@ function CopyableInput(props: {
   type?: string;
   placeholder?: string;
   className?: string;
+  onClear?: () => void;
+}) {
+  return (
+    <div className={props.onClear ? 'input-action-wrap has-two-actions' : 'input-action-wrap'}>
+      <input
+        type={props.type ?? 'text'}
+        value={props.value}
+        onChange={props.onChange}
+        placeholder={props.placeholder}
+        className={props.className}
+      />
+      <div className="input-action-group">
+        {props.onClear && (
+          <button type="button" className="input-action-button clear-action-button" onClick={props.onClear} aria-label={`清空${props.copyLabel}`} title={`清空${props.copyLabel}`} disabled={!props.value}>
+            ×
+          </button>
+        )}
+        <button type="button" className="input-action-button" onClick={props.onCopy} aria-label={`复制${props.copyLabel}`} title={`复制${props.copyLabel}`}>
+          <img src="assets/png/copy.png" alt="" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** 为普通文本输入框提供不改变原始布局的一键清空按钮。 */
+function ClearableInput(props: {
+  value: string;
+  onChange: ChangeEventHandler<HTMLInputElement>;
+  onClear: () => void;
+  placeholder?: string;
+  type?: string;
+  className?: string;
+  readOnly?: boolean;
 }) {
   return (
     <div className="input-action-wrap">
@@ -2158,9 +2573,39 @@ function CopyableInput(props: {
         onChange={props.onChange}
         placeholder={props.placeholder}
         className={props.className}
+        readOnly={props.readOnly}
       />
-      <button type="button" className="input-action-button" onClick={props.onCopy} aria-label={`复制${props.copyLabel}`} title={`复制${props.copyLabel}`}>
-        <img src="assets/png/copy.png" alt="" aria-hidden="true" />
+      <button type="button" className="input-action-button clear-action-button" onClick={props.onClear} aria-label="清空内容" title="清空内容" disabled={!props.value || props.readOnly}>
+        ×
+      </button>
+    </div>
+  );
+}
+
+/** 为多行文本框提供清空按钮，保持原有 textarea 形态和换行能力。 */
+function ClearableTextarea(props: {
+  value: string;
+  onChange: ChangeEventHandler<HTMLTextAreaElement>;
+  onClear: () => void;
+  placeholder?: string;
+  rows?: number;
+  className?: string;
+  spellCheck?: boolean;
+  onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
+}) {
+  return (
+    <div className="textarea-action-wrap">
+      <textarea
+        value={props.value}
+        onChange={props.onChange}
+        placeholder={props.placeholder}
+        rows={props.rows}
+        className={props.className}
+        spellCheck={props.spellCheck}
+        onKeyDown={props.onKeyDown}
+      />
+      <button type="button" className="textarea-clear-button" onClick={props.onClear} aria-label="清空内容" title="清空内容" disabled={!props.value}>
+        ×
       </button>
     </div>
   );
@@ -2266,6 +2711,7 @@ function createGeneratedRecord(input: {
     },
     tags,
     userName: input.draft.userName,
+    vaultId: input.draft.vaultId,
   };
 }
 
@@ -2278,7 +2724,7 @@ function scrollSidebarIntoView(sidebar: HTMLElement | null): void {
 }
 
 /** 创建编辑器使用的空记录草稿。 */
-function createEmptyDraft(): RecordDraft {
+function createEmptyDraft(vaultId = 'default'): RecordDraft {
   return {
     id: window.electronAPI.getUUID(),
     createTime: new Date().toISOString(),
@@ -2291,10 +2737,39 @@ function createEmptyDraft(): RecordDraft {
     urlAddress: '',
     tagsText: '',
     userName: 'default',
+    vaultId,
     minLength: 1,
     maxLength: -1,
     secretStatus: 'ready',
     secretKeyVersion: null,
+  };
+}
+
+/** 创建新密码库的默认编辑草稿。 */
+function createEmptyVaultDraft(): VaultEditorDraft {
+  const now = new Date().toISOString();
+  return {
+    id: window.electronAPI.getUUID(),
+    name: '',
+    description: '',
+    icon: BUILT_IN_VAULT_ICONS[0],
+    createdAt: now,
+    updatedAt: now,
+    isDefault: false,
+  };
+}
+
+/** 创建默认密码库的前端兜底对象，仅用于删除当前库后的界面切换。 */
+function createDefaultVaultDraft(): PasswordVault {
+  const now = new Date().toISOString();
+  return {
+    id: 'default',
+    name: 'Default 密钥库',
+    description: '',
+    icon: '🔐',
+    createdAt: now,
+    updatedAt: now,
+    isDefault: true,
   };
 }
 
@@ -2317,6 +2792,7 @@ function recordToDraft(record: PasswordRecord): RecordDraft {
     urlAddress: address,
     tagsText: record.tags.join(', '),
     userName: record.userName ?? 'default',
+    vaultId: record.vaultId ?? 'default',
     minLength: Number.isFinite(minLength) && minLength > 0 ? minLength : contentLength,
     maxLength: Number.isFinite(maxLength) && maxLength > 0 ? maxLength : -1,
     secretStatus: record.secretStatus ?? 'ready',
@@ -2346,6 +2822,7 @@ function draftToRecord(draft: RecordDraft): PasswordRecord {
       .map((tag) => tag.trim())
       .filter(Boolean),
     userName: draft.userName,
+    vaultId: draft.vaultId,
   };
 }
 

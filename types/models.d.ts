@@ -3,7 +3,12 @@ export type AssistantProviderKind = 'auto' | 'cloud' | 'ollama';
 export type AssistantRole = 'system' | 'user' | 'assistant' | 'tool';
 export type VaultProtectionMode = 'system' | 'master' | 'none';
 export type SecretMaterialStatus = 'ready' | 'unavailable';
-export type VaultEncryptionAlgorithm = 'aes-256-gcm' | 'chacha20-poly1305';
+export type VaultEncryptionAlgorithm =
+  | 'aes-256-gcm'
+  | 'chacha20-poly1305'
+  | 'aes-256-ctr-hmac-sha256'
+  | 'aes-256-cbc-hmac-sha256';
+export type VaultKeyDerivation = 'scrypt' | 'pbkdf2-sha512' | 'pbkdf2-sha512-high';
 
 export interface PasswordLength {
   minLength: number | string;
@@ -22,6 +27,8 @@ export interface PasswordRecordBase {
   length: PasswordLength;
   tags: string[];
   userName?: string;
+  vaultId?: string;
+  isPinned?: boolean;
 }
 
 export interface PasswordRecord extends PasswordRecordBase {
@@ -59,9 +66,27 @@ export interface SecurityConfig {
   verifier?: string;
 }
 
+export interface PasswordVault {
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+  createdAt: string;
+  updatedAt: string;
+  isDefault: boolean;
+}
+
 export interface VaultTransferOptions {
   password: string;
   algorithm: VaultEncryptionAlgorithm;
+  keyDerivation: VaultKeyDerivation;
+  vaultIds: string[];
+}
+
+export interface VaultExportData {
+  vaults: PasswordVault[];
+  records: PasswordRecord[];
+  assistantSessions: AssistantSession[];
 }
 
 export interface BatchImportResult {
@@ -121,6 +146,7 @@ export interface VaultQuery {
   text?: string;
   tags?: string[];
   limit?: number;
+  vaultId?: string;
 }
 
 export interface AssistantChatMessage {
@@ -143,6 +169,8 @@ export interface AssistantSession {
   createdAt: string;
   updatedAt: string;
   messages: AssistantSessionMessage[];
+  vaultId?: string;
+  isPinned?: boolean;
 }
 
 export interface AssistantToolTrace {
@@ -168,6 +196,7 @@ export type AssistantAction = AssistantActionOpenRecord | AssistantActionFilterR
 export interface AssistantChatRequest {
   provider: AssistantProviderKind;
   messages: AssistantChatMessage[];
+  vaultId?: string;
 }
 
 export interface AssistantChatResponse {
@@ -196,6 +225,7 @@ export interface StoredAppState {
   pwdRecords?: StoredPasswordRecord[];
   appSettings?: AppSettings;
   assistantSessions?: AssistantSession[];
+  vaults?: PasswordVault[];
   [key: string]: unknown;
 }
 
