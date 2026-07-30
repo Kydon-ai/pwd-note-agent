@@ -241,6 +241,7 @@ button:disabled { cursor: not-allowed; opacity: 0.5; transform: none !important;
 .batch-import-textarea { min-height: 330px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.84rem; line-height: 1.55; }
 .batch-import-actions { justify-content: flex-end; margin-top: 0; }
 .settings-grid { margin-top: 14px; }
+.auto-backup-section { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
 .settings-column { display: grid; gap: 12px; }
 .settings-wide { grid-column: 1 / -1; }
 .security-note p { margin: 0; color: var(--gray); line-height: 1.55; }
@@ -249,6 +250,9 @@ button:disabled { cursor: not-allowed; opacity: 0.5; transform: none !important;
 .settings-section-head p { margin: 4px 0 0; color: var(--gray); font-size: 0.85rem; }
 .settings-action-grid { display: grid; grid-template-columns: minmax(180px, 0.8fr) minmax(180px, 0.8fr) minmax(360px, 1.6fr); align-items: end; gap: 12px; }
 .settings-button-row { justify-content: flex-end; }
+.directory-picker-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.settings-help { margin: 0; color: var(--gray); font-size: 0.8rem; line-height: 1.5; }
+.settings-help code { color: var(--blue); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
 .format-hint { display: block; overflow-x: auto; color: var(--gray); font-size: 0.75rem; }
 .security-shell { display: grid; place-items: center; }
 .security-card { width: min(560px, 100%); }

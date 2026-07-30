@@ -504,6 +504,11 @@ function App() {
       return;
     }
 
+    if (settingsDraft.autoBackup.enabled && !settingsDraft.autoBackup.directory.trim()) {
+      window.electronAPI.showTip('warn', '启用自动导出前，请先选择存储文件夹');
+      return;
+    }
+
     setIsBusy(true);
     try {
       const saved = await window.electronAPI.saveVaultSettings(settingsDraft);
@@ -514,6 +519,31 @@ function App() {
       window.electronAPI.showTip('success', '设置已保存');
     } finally {
       setIsBusy(false);
+    }
+  }
+
+  /** 鍒囨崲鑷姩瀵煎嚭鐨勫崟涓厤缃瓧娈呫€?*/
+  function updateAutoBackupSettings(patch: Partial<AutoBackupSettings>): void {
+    setSettingsDraft((current) => current
+      ? {
+          ...current,
+          autoBackup: {
+            ...current.autoBackup,
+            ...patch,
+          },
+        }
+      : current);
+  }
+
+  /** 鎵撳紑绯荤粺鏂囦欢澶归€夋嫨鍣ㄨ缃嚜鍔ㄥ浠剁洰褰曘€?*/
+  async function handleChooseAutoBackupDirectory(): Promise<void> {
+    try {
+      const directory = await window.electronAPI.chooseAutoBackupDirectory();
+      if (directory) {
+        updateAutoBackupSettings({ directory });
+      }
+    } catch (error) {
+      window.electronAPI.showTip('error', error instanceof Error ? error.message : '选择自动导出文件夹失败');
     }
   }
 
@@ -1375,6 +1405,50 @@ function App() {
                 </div>
               </div>
               {/* <code className="format-hint">PWD-NOTE-BATCH/1 · account: GitHub · content: token · tags: work,cloud · ---</code> */}
+            </section>
+
+            <section className="settings-column settings-wide auto-backup-section">
+              <div className="settings-section-head">
+                <div>
+                  <h3>定时自动导出</h3>
+                  <p>使用本地加密存储快照覆盖保存最新备份，不会生成明文密钥文件。</p>
+                </div>
+                <span className="status-mark">后台执行</span>
+              </div>
+              <div className="settings-action-grid auto-backup-grid">
+                <label className="toggle-line">
+                  <input
+                    type="checkbox"
+                    checked={settingsDraft.autoBackup.enabled}
+                    onChange={(event) => updateAutoBackupSettings({ enabled: event.currentTarget.checked })}
+                  />
+                  <span>启用定时自动导出</span>
+                </label>
+                <Field label="自动保存间隔（分钟）">
+                  <input
+                    type="number"
+                    min={1}
+                    max={10080}
+                    value={settingsDraft.autoBackup.intervalMinutes}
+                    onChange={(event) => updateAutoBackupSettings({ intervalMinutes: Number(event.currentTarget.value) || 1 })}
+                  />
+                </Field>
+                <div className="field">
+                  <span>存储位置</span>
+                  <div className="directory-picker-row">
+                    <input
+                      type="text"
+                      value={settingsDraft.autoBackup.directory}
+                      placeholder="请先选择备份文件夹"
+                      readOnly
+                    />
+                    <button type="button" className="ghost-button" onClick={() => void handleChooseAutoBackupDirectory()}>
+                      选择文件夹
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <p className="settings-help">自动备份文件名为 <code>pwd_note_auto_backup.pwdbackup</code>，每次执行会覆盖同一文件。</p>
             </section>
 
             <div className="settings-grid">

@@ -56,6 +56,7 @@ const electronAPI: ElectronAPI = {
   lockVault: () => ipcRenderer.invoke('lock-vault'),
   getVaultSettings: () => ipcRenderer.invoke('get-vault-settings'),
   saveVaultSettings: (settings) => ipcRenderer.invoke('save-vault-settings', settings),
+  chooseAutoBackupDirectory: () => ipcRenderer.invoke('choose-auto-backup-directory'),
   listVaultRecords: (query) => ipcRenderer.invoke('list-vault-records', query),
   getVaultRecord: (id) => ipcRenderer.invoke('get-vault-record', id),
   saveVaultRecord: (record) => ipcRenderer.invoke('save-vault-record', record),

@@ -46,6 +46,11 @@ const DEFAULT_ASSISTANT_SETTINGS: AssistantSettings = {
 const DEFAULT_APP_SETTINGS: AppSettings = {
   security: null,
   assistant: DEFAULT_ASSISTANT_SETTINGS,
+  autoBackup: {
+    enabled: false,
+    directory: '',
+    intervalMinutes: 60,
+  },
 };
 
 export class VaultService {
@@ -311,6 +316,22 @@ export class VaultService {
       iv: iv.toString('hex'),
       authTag: cipher.getAuthTag().toString('hex'),
       ciphertext: ciphertext.toString('hex'),
+    }, null, 2);
+  }
+
+  /** 鍒涘缓瀹氭椂鑷姩瀵煎嚭鐢ㄧ殑鏈湴鍔犲瘑瀛樺偍蹇収锛屽瘑閽ュ唴瀹逛繚鎸佸湪瀛樺偍灞傚姞瀵嗙姸鎬併€?*/
+  createAutomaticBackup(): string {
+    this.ensureReady();
+
+    return JSON.stringify({
+      format: 'pwd-note-auto-backup',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      state: {
+        pwdRecords: this.getStoredRecords(),
+        appSettings: this.store.get('appSettings'),
+        assistantSessions: this.store.get('assistantSessions', []),
+      },
     }, null, 2);
   }
 
@@ -758,6 +779,7 @@ function normalizeAppSettings(raw: unknown, sessionKey: Buffer | null): AppSetti
   const currentAssistant = isRecord(current.assistant) ? current.assistant : {};
   const currentCloud = isRecord(currentAssistant.cloud) ? currentAssistant.cloud : {};
   const currentOllama = isRecord(currentAssistant.ollama) ? currentAssistant.ollama : {};
+  const currentAutoBackup = isRecord(current.autoBackup) ? current.autoBackup : {};
   const security = isRecord(current.security) ? current.security : null;
   const decryptedApiKey = decryptInlineSecret(currentCloud.apiKeyEncrypted, sessionKey);
 
@@ -828,6 +850,20 @@ function normalizeAppSettings(raw: unknown, sessionKey: Buffer | null): AppSetti
             : DEFAULT_ASSISTANT_SETTINGS.ollama.keepAlive,
       },
     },
+    autoBackup: {
+      enabled:
+        typeof currentAutoBackup.enabled === 'boolean'
+          ? currentAutoBackup.enabled
+          : DEFAULT_APP_SETTINGS.autoBackup.enabled,
+      directory:
+        typeof currentAutoBackup.directory === 'string'
+          ? currentAutoBackup.directory.trim()
+          : DEFAULT_APP_SETTINGS.autoBackup.directory,
+      intervalMinutes:
+        typeof currentAutoBackup.intervalMinutes === 'number'
+          ? Math.max(1, Math.min(Math.round(currentAutoBackup.intervalMinutes), 10080))
+          : DEFAULT_APP_SETTINGS.autoBackup.intervalMinutes,
+    },
   };
 }
 
@@ -840,6 +876,7 @@ function serializeSettingsForStore(settings: AppSettings, sessionKey: Buffer | n
 
   return {
     security: settings.security,
+    autoBackup: settings.autoBackup,
     assistant: {
       ...settings.assistant,
       cloud: {

@@ -93,9 +93,16 @@ export interface AssistantSettings {
   ollama: OllamaProviderSettings;
 }
 
+export interface AutoBackupSettings {
+  enabled: boolean;
+  directory: string;
+  intervalMinutes: number;
+}
+
 export interface AppSettings {
   security: SecurityConfig | null;
   assistant: AssistantSettings;
+  autoBackup: AutoBackupSettings;
 }
 
 export interface VaultStatus {

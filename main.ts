@@ -24,6 +24,55 @@ const assistantService = new AssistantService(vaultService);
 let mainWindow: BrowserWindow | null = null;
 let currentDataList: PasswordRecord[] = [];
 const APP_ICON_PATH = path.join(__dirname, 'assets', 'icon', 'pwd_note.ico');
+const AUTOMATIC_BACKUP_FILENAME = 'pwd_note_auto_backup.pwdbackup';
+let automaticBackupTimer: NodeJS.Timeout | null = null;
+let automaticBackupRunning = false;
+
+/** 鎸夊綋鍓嶉厤缃惎鍋滃畾鏃惰嚜鍔ㄥ浠借鏃跺櫒銆?*/
+function restartAutomaticBackupTimer(): void {
+  if (automaticBackupTimer) {
+    clearInterval(automaticBackupTimer);
+    automaticBackupTimer = null;
+  }
+
+  const { enabled, directory, intervalMinutes } = vaultService.getSettings().autoBackup;
+  if (!enabled || !directory || !path.isAbsolute(directory)) {
+    return;
+  }
+
+  automaticBackupTimer = setInterval(() => {
+    void runAutomaticBackup();
+  }, intervalMinutes * 60 * 1000);
+}
+
+/** 灏嗗綋鍓嶅瘑鐮佸簱鍐欏叆閰嶇疆鐨勬渶鏂拌嚜鍔ㄥ浠芥枃浠躲€?*/
+async function runAutomaticBackup(): Promise<boolean> {
+  if (automaticBackupRunning) {
+    return false;
+  }
+
+  const { enabled, directory } = vaultService.getSettings().autoBackup;
+  if (!enabled || !directory || !path.isAbsolute(directory)) {
+    return false;
+  }
+
+  automaticBackupRunning = true;
+  try {
+    await fs.mkdir(directory, { recursive: true });
+    const filePath = path.join(directory, AUTOMATIC_BACKUP_FILENAME);
+    const temporaryPath = `${filePath}.tmp`;
+    await fs.writeFile(temporaryPath, vaultService.createAutomaticBackup(), 'utf8');
+    await fs.rm(filePath, { force: true });
+    await fs.rename(temporaryPath, filePath);
+    logEvent(`automatic backup completed: ${filePath}`);
+    return true;
+  } catch (error) {
+    logEvent('automatic backup failed', error);
+    return false;
+  } finally {
+    automaticBackupRunning = false;
+  }
+}
 
 /** 创建主工作区窗口并初始化密码库。 */
 function createWindow(): void {
@@ -45,6 +94,8 @@ function createWindow(): void {
 
   mainWindow.loadFile('index.html');
   registerIPC();
+  restartAutomaticBackupTimer();
+  void runAutomaticBackup();
 }
 
 /** 创建兼容旧版目录窗口。 */
@@ -231,7 +282,22 @@ function registerIPC(): void {
   ipcMain.handle('unlock-vault', (_event, passphrase: string) => vaultService.unlock(passphrase));
   ipcMain.handle('lock-vault', () => vaultService.lock());
   ipcMain.handle('get-vault-settings', () => vaultService.getSettings());
-  ipcMain.handle('save-vault-settings', (_event, settings: AppSettings) => vaultService.saveSettings(settings));
+  ipcMain.handle('save-vault-settings', (_event, settings: AppSettings) => {
+    const saved = vaultService.saveSettings(settings);
+    restartAutomaticBackupTimer();
+    if (saved.autoBackup.enabled) {
+      void runAutomaticBackup();
+    }
+    return saved;
+  });
+  ipcMain.handle('choose-auto-backup-directory', async () => {
+    const { filePaths, canceled } = await dialog.showOpenDialog({
+      title: '选择自动导出文件夹',
+      properties: ['openDirectory', 'createDirectory'],
+    });
+
+    return canceled || filePaths.length === 0 ? null : filePaths[0];
+  });
   ipcMain.handle('list-vault-records', (_event, query?: VaultQuery) => vaultService.listRecordSummaries(query));
   ipcMain.handle('get-vault-record', (_event, id: string) => vaultService.getRecordById(id));
   ipcMain.handle('save-vault-record', (_event, record: PasswordRecord) => vaultService.saveRecord(record));

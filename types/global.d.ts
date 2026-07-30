@@ -10,6 +10,7 @@ declare global {
   type VaultRecordSummary = import('./models').VaultRecordSummary;
   type VaultQuery = import('./models').VaultQuery;
   type AppSettings = import('./models').AppSettings;
+  type AutoBackupSettings = import('./models').AutoBackupSettings;
   type AssistantChatMessage = import('./models').AssistantChatMessage;
   type AssistantSessionMessage = import('./models').AssistantSessionMessage;
   type AssistantSession = import('./models').AssistantSession;
@@ -49,6 +50,7 @@ declare global {
     lockVault: () => Promise<boolean>;
     getVaultSettings: () => Promise<AppSettings>;
     saveVaultSettings: (settings: AppSettings) => Promise<AppSettings>;
+    chooseAutoBackupDirectory: () => Promise<string | null>;
     listVaultRecords: (query?: VaultQuery) => Promise<VaultRecordSummary[]>;
     getVaultRecord: (id: string) => Promise<PasswordRecord | null>;
     saveVaultRecord: (record: PasswordRecord) => Promise<PasswordRecord>;
