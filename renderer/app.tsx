@@ -943,7 +943,7 @@ function App() {
               <div className="editor-layout">
                 <section className="editor-main-stack">
                   <div className="editor-grid">
-                    <Field label="账户 / 标题">
+                    <Field label="账户名">
                       <input
                         type="text"
                         value={draft.account}
@@ -1094,13 +1094,7 @@ function App() {
               </div>
             </div>
 
-            <div className="action-row">
-              <button type="button" className="primary-button" disabled={isBusy} onClick={() => void handleSaveRecord()}>
-                保存记录
-              </button>
-              <button type="button" className="ghost-button" onClick={handleNewRecord}>
-                清空新建
-              </button>
+            <div className="action-row record-actions">
               <button
                 type="button"
                 className="ghost-button danger"
@@ -1108,6 +1102,12 @@ function App() {
                 onClick={() => void handleDeleteRecord()}
               >
                 删除当前
+              </button>
+              <button type="button" className="ghost-button" onClick={handleNewRecord}>
+                清空新建
+              </button>
+              <button type="button" className="primary-button" disabled={isBusy} onClick={() => void handleSaveRecord()}>
+                保存记录
               </button>
             </div>
           </main>

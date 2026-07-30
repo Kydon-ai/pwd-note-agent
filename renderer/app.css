@@ -93,6 +93,7 @@ textarea { resize: vertical; }
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
 .brand-block h1, .panel-head h2, .security-card h1 { margin: 0; color: var(--black); letter-spacing: 0.03em; }
 .toolbar, .action-row, .generator-actions, .settings-button-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.record-actions { justify-content: flex-end; }
 
 .eyebrow { margin: 0 0 6px; color: var(--gray); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
 
