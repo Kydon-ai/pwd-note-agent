@@ -1,4 +1,4 @@
-import { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ChangeEventHandler, type KeyboardEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 type UrlProtocol = 'https://' | 'http://';
@@ -879,6 +879,20 @@ function App() {
   }
 
   /** 将当前可用密钥复制到系统剪贴板。 */
+  async function handleCopyField(value: string, label: string): Promise<void> {
+    if (!value.trim()) {
+      window.electronAPI.showTip('warn', `${label}内容为空`);
+      return;
+    }
+
+    try {
+      await copyTextToClipboard(value);
+      window.electronAPI.showTip('success', `${label}已复制到剪贴板`);
+    } catch (error) {
+      window.electronAPI.showTip('error', error instanceof Error ? error.message : `复制${label}失败`);
+    }
+  }
+
   async function handleCopySecret(): Promise<void> {
     if (!draft.content.trim() || hasUnavailableSecret) {
       window.electronAPI.showTip('warn', '当前没有可复制的密钥内容');
@@ -1021,10 +1035,11 @@ function App() {
                 <section className="editor-main-stack">
                   <div className="editor-grid">
                     <Field label="账户名">
-                      <input
-                        type="text"
+                      <CopyableInput
                         value={draft.account}
                         onChange={(event) => updateDraft('account', event.currentTarget.value)}
+                        onCopy={() => void handleCopyField(draft.account, '账户名')}
+                        copyLabel="账户名"
                         placeholder="例如：GitHub / 公司邮箱 / 生产数据库"
                       />
                     </Field>
@@ -1049,10 +1064,24 @@ function App() {
                           autoComplete="new-password"
                         />
                         <div className="secret-actions">
-                          <button type="button" className="ghost-button secret-action-button" onClick={() => setIsSecretVisible((visible) => !visible)}>
+                          <button
+                            type="button"
+                            className="ghost-button secret-action-button icon-action-button"
+                            onClick={() => setIsSecretVisible((visible) => !visible)}
+                            aria-label={isSecretVisible ? '隐藏密钥' : '显示密钥'}
+                            title={isSecretVisible ? '隐藏密钥' : '显示密钥'}
+                          >
+                            <img src={isSecretVisible ? 'assets/png/eye-crossed.png' : 'assets/png/eye.png'} alt="" aria-hidden="true" />
                             {isSecretVisible ? '隐藏' : '查看'}
                           </button>
-                          <button type="button" className="ghost-button secret-action-button" onClick={() => void handleCopySecret()}>
+                          <button
+                            type="button"
+                            className="ghost-button secret-action-button icon-action-button"
+                            onClick={() => void handleCopySecret()}
+                            aria-label="复制密钥"
+                            title="复制密钥"
+                          >
+                            <img src="assets/png/copy.png" alt="" aria-hidden="true" />
                             复制
                           </button>
                         </div>
@@ -1068,10 +1097,11 @@ function App() {
                           <option value="https://">https://</option>
                           <option value="http://">http://</option>
                         </select>
-                        <input
-                          type="text"
+                        <CopyableInput
                           value={draft.urlAddress}
                           onChange={(event) => syncUrlInput(event.currentTarget.value)}
+                          onCopy={() => void handleCopyField(buildUrl(draft.urlProtocol, draft.urlAddress), '网址')}
+                          copyLabel="网址"
                           placeholder="example.com/login"
                         />
                       </div>
@@ -2080,6 +2110,31 @@ function Field(props: {
 }
 
 /** 按字符规则生成指定范围内的随机密钥。 */
+function CopyableInput(props: {
+  value: string;
+  onChange: ChangeEventHandler<HTMLInputElement>;
+  onCopy: () => void;
+  copyLabel: string;
+  type?: string;
+  placeholder?: string;
+  className?: string;
+}) {
+  return (
+    <div className="input-action-wrap">
+      <input
+        type={props.type ?? 'text'}
+        value={props.value}
+        onChange={props.onChange}
+        placeholder={props.placeholder}
+        className={props.className}
+      />
+      <button type="button" className="input-action-button" onClick={props.onCopy} aria-label={`复制${props.copyLabel}`} title={`复制${props.copyLabel}`}>
+        <img src="assets/png/copy.png" alt="" aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
 function buildGeneratedPassword(options: GeneratorOptions):
   | { ok: true; password: string; rules: PasswordRule[] }
   | { ok: false; message: string } {
