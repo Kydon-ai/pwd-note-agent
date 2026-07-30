@@ -1,3 +1,5 @@
+const { version } = require('./package.json');
+
 module.exports = {
   packagerConfig: {
     name: 'Pwd Note',
@@ -20,7 +22,7 @@ module.exports = {
         name: 'pwd_note',
         authors: 'Kydon',
         description: 'Pwd Note密码记事本',
-        setupExe: 'PwdNoteSetup.exe',
+        setupExe: `PwdNoteSetup-${version}.exe`,
         setupIcon: 'assets/icon/pwd_note.ico',
       },
     },
