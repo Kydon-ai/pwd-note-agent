@@ -193,6 +193,39 @@ class VaultService {
     getStoredRecords() {
         return this.store.get('pwdRecords', []);
     }
+    /** 读取最近的助手会话，并过滤掉损坏或不完整的本地数据。 */
+    getAssistantSessions() {
+        const rawSessions = this.store.get('assistantSessions', []);
+        if (!Array.isArray(rawSessions)) {
+            return [];
+        }
+        return rawSessions
+            .map(normalizeAssistantSession)
+            .filter((session) => session !== null)
+            .sort(compareAssistantSessions)
+            .slice(0, 50);
+    }
+    /** 保存一条助手会话，限制本地历史数量避免会话记录无限增长。 */
+    saveAssistantSession(session) {
+        const normalized = normalizeAssistantSession(session);
+        if (!normalized) {
+            throw new Error('助手会话数据无效');
+        }
+        const sessions = this.getAssistantSessions().filter((item) => item.id !== normalized.id);
+        sessions.push(normalized);
+        this.store.set('assistantSessions', sessions.sort(compareAssistantSessions).slice(0, 50));
+        return normalized;
+    }
+    /** 删除指定的助手会话，并返回本次是否确实删除了记录。 */
+    deleteAssistantSession(id) {
+        const sessions = this.getAssistantSessions();
+        const nextSessions = sessions.filter((session) => session.id !== id);
+        if (nextSessions.length === sessions.length) {
+            return false;
+        }
+        this.store.set('assistantSessions', nextSessions);
+        return true;
+    }
     /**
      * 将当前密码库序列化为带密码保护的导出载荷。
      *
@@ -843,4 +876,38 @@ function unwrapSystemKey(wrappedKey) {
 /** 判断未知值是否为可读取属性的普通对象。 */
 function isRecord(value) {
     return typeof value === 'object' && value !== null;
+}
+/** 将持久化内容规范化为可安全回放的助手会话。 */
+function normalizeAssistantSession(raw) {
+    if (!isRecord(raw) || typeof raw.id !== 'string' || typeof raw.title !== 'string') {
+        return null;
+    }
+    const createdAt = typeof raw.createdAt === 'string' ? raw.createdAt : new Date().toISOString();
+    const updatedAt = typeof raw.updatedAt === 'string' ? raw.updatedAt : createdAt;
+    const messages = Array.isArray(raw.messages)
+        ? raw.messages.map(normalizeAssistantMessage).filter((message) => message !== null)
+        : [];
+    return {
+        id: raw.id,
+        title: raw.title.trim() || '新会话',
+        createdAt,
+        updatedAt,
+        messages,
+    };
+}
+/** 将单条助手消息过滤为不会破坏渲染器的最小消息结构。 */
+function normalizeAssistantMessage(raw) {
+    if (!isRecord(raw) || !['system', 'user', 'assistant', 'tool'].includes(raw.role) || typeof raw.content !== 'string') {
+        return null;
+    }
+    return {
+        role: raw.role,
+        content: raw.content,
+        ...(typeof raw.toolCallId === 'string' ? { toolCallId: raw.toolCallId } : {}),
+        ...(typeof raw.name === 'string' ? { name: raw.name } : {}),
+    };
+}
+/** 按最后更新时间倒序排列助手会话。 */
+function compareAssistantSessions(left, right) {
+    return Date.parse(right.updatedAt) - Date.parse(left.updatedAt);
 }

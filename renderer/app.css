@@ -82,7 +82,7 @@ textarea { resize: vertical; }
 
 .workspace-shell {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: 18px;
   height: 100vh;
   overflow: hidden;
@@ -113,11 +113,15 @@ button:disabled { cursor: not-allowed; opacity: 0.5; transform: none !important;
 .workspace-grid { display: grid; gap: 18px; min-height: 0; }
 .workspace-grid.assistant-closed { grid-template-columns: 292px minmax(0, 1fr); }
 .workspace-grid.assistant-open { grid-template-columns: 292px minmax(0, 1.12fr) minmax(360px, 0.88fr); }
+.workspace-grid.directory-hidden.assistant-closed { grid-template-columns: minmax(0, 1fr); }
+.workspace-grid.directory-hidden.assistant-open { grid-template-columns: minmax(0, 1fr) minmax(360px, 0.88fr); }
 
 .panel { min-height: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--white); box-shadow: var(--shadow); }
 .sidebar, .editor-panel, .assistant-panel, .settings-dialog, .security-card { padding: 18px; }
 .sidebar { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-height: 0; }
 .panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.directory-head-actions { display: flex; align-items: center; gap: 8px; }
+.directory-new-button { padding: 8px 12px; font-size: 12px; }
 .count-badge, .meta-pair span, .status-mark { display: inline-flex; align-items: center; justify-content: center; min-width: 38px; padding: 7px 10px; border-radius: 4px; color: var(--blue); background: var(--gray-light); font-size: 0.82rem; font-weight: 700; }
 .search-box { margin-bottom: 12px; }
 .record-list, .chat-scroll { display: grid; gap: 8px; min-height: 0; overflow-x: hidden; overflow-y: auto; }
@@ -153,7 +157,17 @@ button:disabled { cursor: not-allowed; opacity: 0.5; transform: none !important;
 .generator-rule input, .toggle-line input { width: 18px; height: 18px; accent-color: var(--blue); }
 .detail-side-grid { margin-top: 12px; }
 
-.assistant-panel { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.assistant-panel { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.assistant-session-card { display: grid; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.assistant-session-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.assistant-session-head h3 { margin: 2px 0 0; font-size: 15px; }
+.session-list { display: grid; gap: 6px; max-height: 132px; overflow-y: auto; padding-right: 2px; }
+.session-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); background: var(--white); color: var(--black); text-align: left; cursor: pointer; }
+.session-item strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-item span { flex: 0 0 auto; color: var(--gray); font-size: 11px; }
+.session-item.active { border-color: var(--blue); box-shadow: inset 3px 0 0 var(--blue); }
+.session-item:disabled { cursor: wait; opacity: .65; }
+.session-empty { color: var(--gray); font-size: 12px; }
 .workspace-grid.assistant-open .editor-layout { grid-template-columns: 1fr; }
 .assistant-head-actions { display: flex; align-items: center; gap: 8px; }
 .assistant-collapse-button { background: var(--white); }
@@ -217,6 +231,8 @@ button:disabled { cursor: not-allowed; opacity: 0.5; transform: none !important;
 @media (max-width: 1180px) {
   .workspace-shell { height: auto; overflow: visible; }
   .workspace-grid.assistant-closed, .workspace-grid.assistant-open { grid-template-columns: 260px minmax(0, 1fr); }
+  .workspace-grid.directory-hidden.assistant-closed { grid-template-columns: minmax(0, 1fr); }
+  .workspace-grid.directory-hidden.assistant-open { grid-template-columns: minmax(0, 1fr) minmax(320px, .88fr); }
   .editor-layout { grid-template-columns: 1fr; }
   .assistant-panel { grid-column: 1 / -1; min-height: 520px; }
 }
@@ -225,6 +241,7 @@ button:disabled { cursor: not-allowed; opacity: 0.5; transform: none !important;
   body { min-width: 0; }
   .workspace-shell, .security-shell { padding: 12px; }
   .workspace-grid.assistant-closed, .workspace-grid.assistant-open { grid-template-columns: 1fr; }
+  .workspace-grid.directory-hidden.assistant-open { grid-template-columns: 1fr; }
   .editor-grid, .generator-grid, .settings-grid, .detail-side-grid, .settings-action-grid { grid-template-columns: 1fr; }
   .generator-rule-grid { grid-template-columns: 1fr; }
   .topbar { align-items: flex-start; flex-direction: column; }

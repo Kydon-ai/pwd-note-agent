@@ -41,6 +41,25 @@ interface UiChatMessage extends AssistantChatMessage {
   model?: string;
 }
 
+const ASSISTANT_GREETING = '可以直接问我密码库里的记录，我会先理解目录和标签，再给出可执行的建议。';
+
+/** 创建一条新的助手欢迎消息，避免不同会话共享同一个消息对象。 */
+function createAssistantGreeting(): UiChatMessage {
+  return {
+    id: window.electronAPI.getUUID(),
+    role: 'assistant',
+    content: ASSISTANT_GREETING,
+  };
+}
+
+/** 将持久化消息转换为当前界面需要的消息对象。 */
+function sessionMessagesToUi(messages: AssistantChatMessage[]): UiChatMessage[] {
+  return messages.map((message) => ({
+    ...message,
+    id: window.electronAPI.getUUID(),
+  }));
+}
+
 const rootElement = document.getElementById('root');
 
 if (!rootElement) {
@@ -73,6 +92,9 @@ function App() {
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
   const [vaultAlgorithm, setVaultAlgorithm] = useState<VaultEncryptionAlgorithm>('aes-256-gcm');
   const [transferPassword, setTransferPassword] = useState('');
+  const [isVaultDirectoryVisible, setIsVaultDirectoryVisible] = useState(true);
+  const [assistantSessions, setAssistantSessions] = useState<AssistantSession[]>([]);
+  const [currentAssistantSessionId, setCurrentAssistantSessionId] = useState<string | null>(null);
   const [chatMessages, setChatMessages] = useState<UiChatMessage[]>([
     {
       id: window.electronAPI.getUUID(),
@@ -87,12 +109,38 @@ function App() {
   const streamRequestIdRef = useRef<string | null>(null);
   const streamingMessageIdRef = useRef<string | null>(null);
   const sidebarRef = useRef<HTMLElement | null>(null);
+  const assistantSessionsRef = useRef<AssistantSession[]>([]);
+  const currentAssistantSessionIdRef = useRef<string | null>(null);
   const selectedSummary = useMemo(
     () => recordSummaries.find((record) => record.id === selectedRecordId) ?? null,
     [recordSummaries, selectedRecordId],
   );
   const isUnlocked = status?.unlocked ?? false;
   const hasUnavailableSecret = draft.secretStatus === 'unavailable';
+
+  /** 保存助手会话，使用 ref 读取最新数据以避免流式订阅捕获旧闭包。 */
+  const persistAssistantSession = useCallback(async (sessionId: string, messages: UiChatMessage[], titleHint: string): Promise<void> => {
+    const previous = assistantSessionsRef.current.find((session) => session.id === sessionId);
+    const now = new Date().toISOString();
+    const session: AssistantSession = {
+      id: sessionId,
+      title: previous?.title && previous.title !== '新会话'
+        ? previous.title
+        : titleHint.trim().slice(0, 32) || '新会话',
+      createdAt: previous?.createdAt ?? now,
+      updatedAt: now,
+      messages: messages.map(({ role, content, toolCallId, name }) => ({
+        role,
+        content,
+        ...(toolCallId ? { toolCallId } : {}),
+        ...(name ? { name } : {}),
+      })),
+    };
+    const saved = await window.electronAPI.saveAssistantSession(session);
+    assistantSessionsRef.current = [saved, ...assistantSessionsRef.current.filter((item) => item.id !== saved.id)]
+      .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
+    setAssistantSessions(assistantSessionsRef.current);
+  }, []);
 
   /** 从主进程刷新密码库锁定与 Provider 状态。 */
   const refreshStatus = useCallback(async () => {
@@ -155,6 +203,47 @@ function App() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const sessions = await window.electronAPI.listAssistantSessions();
+        if (cancelled) {
+          return;
+        }
+
+        assistantSessionsRef.current = sessions;
+        setAssistantSessions(sessions);
+        const latest = sessions[0];
+        if (latest) {
+          currentAssistantSessionIdRef.current = latest.id;
+          setCurrentAssistantSessionId(latest.id);
+          setChatMessages(sessionMessagesToUi(latest.messages));
+        }
+      } catch (error) {
+        window.electronAPI.showTip('error', error instanceof Error ? error.message : '读取助手会话失败');
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!currentAssistantSessionId || chatMessages.length === 0) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      const firstUserMessage = chatMessages.find((message) => message.role === 'user');
+      void persistAssistantSession(currentAssistantSessionId, chatMessages, firstUserMessage?.content ?? '新会话');
+    }, 500);
+
+    return () => window.clearTimeout(timer);
+  }, [chatMessages, currentAssistantSessionId, persistAssistantSession]);
 
   useEffect(() => {
     const unsubscribe = window.electronAPI.onAssistantStream((event) => {
@@ -366,6 +455,10 @@ function App() {
       content: trimmed,
     };
 
+    const sessionId = currentAssistantSessionIdRef.current ?? window.electronAPI.getUUID();
+    currentAssistantSessionIdRef.current = sessionId;
+    setCurrentAssistantSessionId(sessionId);
+
     const assistantMessageId = window.electronAPI.getUUID();
     const nextMessages = [
       ...chatMessages,
@@ -410,6 +503,33 @@ function App() {
    * event: 聊天输入框键盘事件。
    * 返回值: 无；普通 Enter 发送，Alt+Enter 插入换行。
    */
+  /** 创建并切换到新的助手会话。 */
+  function handleNewAssistantSession(): void {
+    if (isBusy) {
+      return;
+    }
+
+    const sessionId = window.electronAPI.getUUID();
+    currentAssistantSessionIdRef.current = sessionId;
+    setCurrentAssistantSessionId(sessionId);
+    setChatMessages([createAssistantGreeting()]);
+    setChatInput('');
+    setIsAssistantOpen(true);
+  }
+
+  /** 切换到历史助手会话，并恢复其消息内容。 */
+  function handleSelectAssistantSession(session: AssistantSession): void {
+    if (isBusy) {
+      return;
+    }
+
+    currentAssistantSessionIdRef.current = session.id;
+    setCurrentAssistantSessionId(session.id);
+    setChatMessages(sessionMessagesToUi(session.messages));
+    setChatInput('');
+    setIsAssistantOpen(true);
+  }
+
   function handleChatKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
     if (event.key !== 'Enter' || event.altKey || event.nativeEvent.isComposing) {
       return;
@@ -425,6 +545,17 @@ function App() {
       setSelectedRecordId(null);
       setDraft(createEmptyDraft());
     });
+  }
+
+  /** 隐藏或显示左侧密钥目录，并在重新显示时刷新目录。 */
+  function handleToggleVaultDirectory(): void {
+    if (isVaultDirectoryVisible) {
+      setIsVaultDirectoryVisible(false);
+      return;
+    }
+
+    setIsVaultDirectoryVisible(true);
+    void handleViewVault();
   }
 
   /** 执行助手返回的跳转记录或筛选目录动作。 */
@@ -536,6 +667,7 @@ function App() {
 
   /** 通过左侧密钥按钮回到完整密码目录。 */
   async function handleViewVault(): Promise<void> {
+    setIsVaultDirectoryVisible(true);
     setSearchInput('');
     const records = await refreshRecords('');
 
@@ -628,9 +760,10 @@ function App() {
           <button
             type="button"
             className="rail-button rail-key-button"
-            onClick={() => void handleViewVault()}
-            aria-label="打开密钥列表"
-            title="密钥列表"
+            onClick={handleToggleVaultDirectory}
+            aria-pressed={isVaultDirectoryVisible}
+            aria-label="显示或隐藏密钥目录"
+            title="显示或隐藏密钥目录"
           >
             <span aria-hidden="true">◆</span>
           </button>
@@ -648,26 +781,19 @@ function App() {
 
         <div className="app-content">
           <div className={isAssistantOpen ? 'workspace-shell assistant-open' : 'workspace-shell assistant-closed'}>
-        <header className="topbar">
-          <div className="brand-block">
-            {/* <p className="eyebrow">Vault + AI Workspace</p> */}
-            <h1>Pwd Note</h1>
-          </div>
-          <div className="toolbar">
-            <button type="button" className="ghost-button" onClick={handleNewRecord}>
-              新建密钥
-            </button>
-          </div>
-        </header>
-
-        <div className={isAssistantOpen ? 'workspace-grid assistant-open' : 'workspace-grid assistant-closed'}>
-          <aside ref={sidebarRef} className="sidebar panel">
+        <div className={`workspace-grid ${isAssistantOpen ? 'assistant-open' : 'assistant-closed'}${isVaultDirectoryVisible ? '' : ' directory-hidden'}`}>
+          {isVaultDirectoryVisible && <aside ref={sidebarRef} className="sidebar panel">
             <div className="panel-head">
               <div>
                 {/* <p className="eyebrow">Vault Index</p> */}
                 <h2>密钥目录</h2>
               </div>
-              <span className="count-badge">{recordSummaries.length}</span>
+              <div className="directory-head-actions">
+                <span className="count-badge">{recordSummaries.length}</span>
+                <button type="button" className="primary-button directory-new-button" onClick={handleNewRecord}>
+                  新建密钥
+                </button>
+              </div>
             </div>
             <div className="search-box">
               <input
@@ -710,7 +836,7 @@ function App() {
                 </div>
               )}
             </div>
-          </aside>
+          </aside>}
 
           <main className="editor-panel panel">
             <div className="panel-head">
@@ -971,6 +1097,33 @@ function App() {
                   </button>
                 </div>
               </div>
+
+              <section className="assistant-session-card">
+                <div className="assistant-session-head">
+                  <div>
+                    <p className="eyebrow">Conversation History</p>
+                    <h3>会话记录</h3>
+                  </div>
+                  <button type="button" className="ghost-button" onClick={handleNewAssistantSession} disabled={isBusy}>
+                    新会话
+                  </button>
+                </div>
+                <div className="session-list">
+                  {assistantSessions.map((session) => (
+                    <button
+                      type="button"
+                      key={session.id}
+                      className={session.id === currentAssistantSessionId ? 'session-item active' : 'session-item'}
+                      onClick={() => handleSelectAssistantSession(session)}
+                      disabled={isBusy}
+                    >
+                      <strong>{session.title}</strong>
+                      <span>{formatTime(session.updatedAt)}</span>
+                    </button>
+                  ))}
+                  {assistantSessions.length === 0 && <span className="session-empty">发送第一条消息后，会话会自动记录在这里。</span>}
+                </div>
+              </section>
 
               <div className="chat-scroll">
                 {chatMessages.map((message) => (

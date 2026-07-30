@@ -8,6 +8,7 @@ import { VaultService } from './services/vault-service';
 import type {
   AppSettings,
   AssistantChatRequest,
+  AssistantSession,
   ConfirmMessage,
   PasswordRecord,
   StoredAppState,
@@ -229,6 +230,9 @@ function registerIPC(): void {
   ipcMain.handle('save-vault-record', (_event, record: PasswordRecord) => vaultService.saveRecord(record));
   ipcMain.handle('delete-vault-record-by-id', (_event, id: string) => vaultService.deleteRecordById(id));
   ipcMain.handle('run-assistant-chat', (_event, request: AssistantChatRequest) => assistantService.runChat(request));
+  ipcMain.handle('list-assistant-sessions', () => vaultService.getAssistantSessions());
+  ipcMain.handle('save-assistant-session', (_event, session: AssistantSession) => vaultService.saveAssistantSession(session));
+  ipcMain.handle('delete-assistant-session', (_event, id: string) => vaultService.deleteAssistantSession(id));
 
   ipcMain.handle('export-vault', async (_event, options: VaultTransferOptions) => {
     try {

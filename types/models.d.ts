@@ -123,6 +123,14 @@ export interface AssistantChatMessage {
   name?: string;
 }
 
+export interface AssistantSession {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  messages: AssistantChatMessage[];
+}
+
 export interface AssistantToolTrace {
   tool: string;
   args: Record<string, unknown>;
@@ -173,6 +181,7 @@ export interface PasswordStoreData {
 export interface StoredAppState {
   pwdRecords?: StoredPasswordRecord[];
   appSettings?: AppSettings;
+  assistantSessions?: AssistantSession[];
   [key: string]: unknown;
 }
 

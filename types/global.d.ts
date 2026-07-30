@@ -11,6 +11,7 @@ declare global {
   type VaultQuery = import('./models').VaultQuery;
   type AppSettings = import('./models').AppSettings;
   type AssistantChatMessage = import('./models').AssistantChatMessage;
+  type AssistantSession = import('./models').AssistantSession;
   type AssistantChatRequest = import('./models').AssistantChatRequest;
   type AssistantChatResponse = import('./models').AssistantChatResponse;
   type AssistantAction = import('./models').AssistantAction;
@@ -57,6 +58,9 @@ declare global {
     importBatchPasswords: () => Promise<BatchImportResult>;
     startAssistantChat: (request: AssistantChatRequest) => Promise<{ requestId: string }>;
     onAssistantStream: (cb: (event: AssistantStreamEvent) => void) => () => void;
+    listAssistantSessions: () => Promise<AssistantSession[]>;
+    saveAssistantSession: (session: AssistantSession) => Promise<AssistantSession>;
+    deleteAssistantSession: (id: string) => Promise<boolean>;
   }
 
   interface Window {

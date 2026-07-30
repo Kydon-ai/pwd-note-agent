@@ -65,6 +65,9 @@ const electronAPI: ElectronAPI = {
   importVault: (options) => ipcRenderer.invoke('import-vault', options),
   importBatchPasswords: () => ipcRenderer.invoke('import-batch-passwords'),
   startAssistantChat: (request) => ipcRenderer.invoke('start-assistant-chat', request),
+  listAssistantSessions: () => ipcRenderer.invoke('list-assistant-sessions'),
+  saveAssistantSession: (session) => ipcRenderer.invoke('save-assistant-session', session),
+  deleteAssistantSession: (id) => ipcRenderer.invoke('delete-assistant-session', id),
   onAssistantStream: (cb) => {
     const listener = (_event: Electron.IpcRendererEvent, data: AssistantStreamEvent) => cb(data);
     ipcRenderer.on('assistant-stream', listener);
