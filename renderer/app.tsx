@@ -441,6 +441,18 @@ function App() {
       return;
     }
 
+    const confirmed = await requestConfirmation({
+      title: selectedSummary ? '更新密钥记录' : '保存新密钥',
+      message: selectedSummary ? '确定要更新当前密钥记录吗？' : '确定要保存这条新密钥记录吗？',
+      detail: selectedSummary
+        ? '当前编辑器中的内容将覆盖原记录，随机生成或手动修改的密钥也会一起保存。'
+        : '这条记录将写入当前本地密钥库。',
+    });
+
+    if (!confirmed) {
+      return;
+    }
+
     setIsBusy(true);
     try {
       const saved = await window.electronAPI.saveVaultRecord(draftToRecord(draft));
