@@ -2545,6 +2545,8 @@ function loadVaultIcon(file: File): Promise<string> {
 /** 密码库编辑弹窗的新实现：表单状态完全局部化，并用原生 form 提交链路避免白屏。 */
 function VaultEditorDialogRewrite(props: VaultEditorDialogRewriteProps): ReactNode {
   const [draft, setDraft] = useState<PasswordVault>(() => ({ ...props.initialVault }));
+  const [name, setName] = useState(() => props.initialVault.name);
+  const [description, setDescription] = useState(() => props.initialVault.description);
   const [isSaving, setIsSaving] = useState(false);
   const [isLoadingIcon, setIsLoadingIcon] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -2559,6 +2561,16 @@ function VaultEditorDialogRewrite(props: VaultEditorDialogRewriteProps): ReactNo
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [isLoadingIcon, isSaving, props.onClose]);
+
+  /** 处理密码库名称输入，避免更新复合草稿对象。 */
+  function handleNameChange(event: ChangeEvent<HTMLInputElement>): void {
+    setName(event.currentTarget.value);
+  }
+
+  /** 处理密码库备注输入，备注使用独立字段状态。 */
+  function handleDescriptionChange(event: ChangeEvent<HTMLTextAreaElement>): void {
+    setDescription(event.currentTarget.value);
+  }
 
   /** 读取自定义图标并更新局部草稿。 */
   async function handleIconChange(event: ChangeEvent<HTMLInputElement>): Promise<void> {
@@ -2589,8 +2601,8 @@ function VaultEditorDialogRewrite(props: VaultEditorDialogRewriteProps): ReactNo
   /** 校验并保存密码库，保存失败时保持弹窗可继续编辑。 */
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    const name = draft.name.trim();
-    if (!name) {
+    const trimmedName = name.trim();
+    if (!trimmedName) {
       setErrorMessage('密码库名称不能为空');
       return;
     }
@@ -2600,8 +2612,8 @@ function VaultEditorDialogRewrite(props: VaultEditorDialogRewriteProps): ReactNo
     try {
       const saved = await props.onSave({
         ...draft,
-        name,
-        description: draft.description.trim(),
+        name: trimmedName,
+        description: description.trim(),
       });
       if (saved) {
         props.onClose();
@@ -2627,11 +2639,11 @@ function VaultEditorDialogRewrite(props: VaultEditorDialogRewriteProps): ReactNo
 
         <label className="field">
           <span>名称</span>
-          <input autoFocus required value={draft.name} onChange={(event) => setDraft((current) => ({ ...current, name: event.currentTarget.value }))} placeholder="例如：个人、工作、实验室" />
+          <input autoFocus required value={name} onChange={handleNameChange} placeholder="例如：个人、工作、实验室" />
         </label>
         <label className="field">
           <span>备注</span>
-          <textarea rows={3} value={draft.description} onChange={(event) => setDraft((current) => ({ ...current, description: event.currentTarget.value }))} placeholder="说明这个密码库的用途" />
+          <textarea rows={3} value={description} onChange={handleDescriptionChange} placeholder="说明这个密码库的用途" />
         </label>
         <div className="field">
           <span>图标</span>
