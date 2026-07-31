@@ -773,56 +773,18 @@ function App() {
   }
 
   /** 读取用户选择的图标并裁剪为 1:1 data URL，保证不同尺寸资源显示一致。 */
-  function handleVaultIconUpload(event: ChangeEvent<HTMLInputElement>): void {
-    const file = event.currentTarget.files?.[0];
-    if (!file || !file.type.startsWith('image/')) {
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        const image = new Image();
-        image.onload = () => {
-          const size = Math.min(image.naturalWidth, image.naturalHeight);
-          const canvas = document.createElement('canvas');
-          canvas.width = 256;
-          canvas.height = 256;
-          const context = canvas.getContext('2d');
-          if (!context) {
-            return;
-          }
-          context.drawImage(
-            image,
-            (image.naturalWidth - size) / 2,
-            (image.naturalHeight - size) / 2,
-            size,
-            size,
-            0,
-            0,
-            256,
-            256,
-          );
-          setVaultEditorDraft((current) => current ? { ...current, icon: canvas.toDataURL('image/png') } : current);
-        };
-        image.src = reader.result;
-      }
-    };
-    reader.readAsDataURL(file);
-  }
-
   /** 保存密码库编辑草稿并刷新左侧导航。 */
-  async function handleSaveVault(): Promise<void> {
-    if (!vaultEditorDraft?.name.trim()) {
+  async function handleSaveVault(vault: PasswordVault): Promise<void> {
+    if (!vault.name.trim()) {
       window.electronAPI.showTip('warn', '密码库名称不能为空');
       return;
     }
 
     try {
       const saved = await window.electronAPI.saveVault({
-        ...vaultEditorDraft,
-        name: vaultEditorDraft.name.trim(),
-        description: vaultEditorDraft.description.trim(),
+        ...vault,
+        name: vault.name.trim(),
+        description: vault.description.trim(),
         updatedAt: new Date().toISOString(),
       });
       setVaults((current) => [...current.filter((vault) => vault.id !== saved.id), saved]);
@@ -1228,7 +1190,9 @@ function App() {
                   ))}
                   {filteredVaults.length === 0 && <div className="empty-block">没有匹配的密码库</div>}
                 </div>
-                {vaultEditorDraft && (
+                {/* The vault editor is rendered as a modal below the main layout. */}
+                {((vaultEditorDraft: VaultEditorDraft) => (
+                  false && (
                   <section className="vault-editor-card">
                     <div className="settings-section-head">
                       <div>
@@ -1239,7 +1203,7 @@ function App() {
                     </div>
                     <Field label="名称">
                       <ClearableInput
-                        value={vaultEditorDraft.name}
+                        value={vaultEditorDraft!.name}
                         onChange={(event) => setVaultEditorDraft((current) => current ? { ...current, name: event.currentTarget.value } : current)}
                         onClear={() => setVaultEditorDraft((current) => current ? { ...current, name: '' } : current)}
                         placeholder="例如：个人、工作、实验室"
@@ -1247,7 +1211,7 @@ function App() {
                     </Field>
                     <Field label="备注">
                       <ClearableTextarea
-                        value={vaultEditorDraft.description}
+                        value={vaultEditorDraft!.description}
                         onChange={(event) => setVaultEditorDraft((current) => current ? { ...current, description: event.currentTarget.value } : current)}
                         onClear={() => setVaultEditorDraft((current) => current ? { ...current, description: '' } : current)}
                         rows={3}
@@ -1258,21 +1222,22 @@ function App() {
                       <span>图标</span>
                       <div className="vault-icon-picker">
                         {BUILT_IN_VAULT_ICONS.map((icon) => (
-                          <button type="button" key={icon} className={vaultEditorDraft.icon === icon ? 'vault-icon-option active' : 'vault-icon-option'} onClick={() => setVaultEditorDraft((current) => current ? { ...current, icon } : current)}>{icon}</button>
+                          <button type="button" key={icon} className={vaultEditorDraft!.icon === icon ? 'vault-icon-option active' : 'vault-icon-option'} onClick={() => setVaultEditorDraft((current) => current ? { ...current, icon } : current)}>{icon}</button>
                         ))}
                         <label className="vault-icon-upload">
                           上传 1:1 图片
-                          <input type="file" accept="image/*" onChange={handleVaultIconUpload} />
+                          <input type="file" accept="image/*" onChange={() => undefined} />
                         </label>
                       </div>
                       {vaultEditorDraft.icon.startsWith('data:') && <img className="vault-custom-icon-preview" src={vaultEditorDraft.icon} alt="自定义密码库图标预览" />}
                     </div>
                     <div className="action-row vault-editor-actions">
-                      <button type="button" className="primary-button" onClick={() => void handleSaveVault()}>保存密码库</button>
+                      <button type="button" className="primary-button" onClick={() => void handleSaveVault(vaultEditorDraft!)}>保存密码库</button>
                       <button type="button" className="ghost-button" onClick={() => setVaultEditorDraft(null)}>取消</button>
                     </div>
                   </section>
-                )}
+                  )
+                ))(vaultEditorDraft!)}
               </div>
             </div>
           )}
@@ -1326,12 +1291,12 @@ function App() {
                 </button>
                 <button
                   type="button"
-                  className={record.isPinned ? 'record-pin-button pinned' : 'record-pin-button'}
+                  className={record.isPinned ? 'ghost-button pin-secondary-button pinned' : 'ghost-button pin-secondary-button'}
                   onClick={() => void handleToggleRecordPinned(record)}
                   aria-label={record.isPinned ? '取消置顶密钥' : '置顶密钥'}
                   title={record.isPinned ? '取消置顶' : '置顶'}
                 >
-                  {record.isPinned ? '★' : '☆'}
+                  {record.isPinned ? '★ 已置顶' : '☆ 置顶'}
                 </button>
                 </div>
               ))}
@@ -1650,12 +1615,12 @@ function App() {
                       </button>
                       <button
                         type="button"
-                        className={session.isPinned ? 'session-pin-button pinned' : 'session-pin-button'}
+                        className={session.isPinned ? 'ghost-button pin-secondary-button pinned' : 'ghost-button pin-secondary-button'}
                         onClick={() => void handleToggleSessionPinned(session)}
                         aria-label={session.isPinned ? '取消置顶会话' : '置顶会话'}
                         title={session.isPinned ? '取消置顶' : '置顶'}
                       >
-                        {session.isPinned ? '★' : '☆'}
+                        {session.isPinned ? '★ 已置顶' : '☆ 置顶'}
                       </button>
                     </div>
                   ))}
@@ -2133,6 +2098,14 @@ function App() {
         </div>
       )}
 
+      {vaultEditorDraft && (
+        <VaultEditorDialog
+          initialVault={vaultEditorDraft}
+          onClose={() => setVaultEditorDraft(null)}
+          onSave={handleSaveVault}
+        />
+      )}
+
       {confirmDialog && (
         <div className="modal-backdrop confirm-backdrop" role="presentation" onClick={() => resolveConfirmDialog(false)}>
           <div
@@ -2249,6 +2222,149 @@ function App() {
  * content: 模型返回的 Markdown 文本。
  * 返回值: 不使用 innerHTML 的安全 React 内容树。
  */
+interface VaultEditorDialogProps {
+  initialVault: PasswordVault;
+  onClose: () => void;
+  onSave: (vault: PasswordVault) => Promise<void>;
+}
+
+/** 密码库编辑弹窗：使用局部草稿，避免描述输入触发主界面整体重渲染。 */
+function VaultEditorDialog(props: VaultEditorDialogProps): ReactNode {
+  const [draft, setDraft] = useState<PasswordVault>(() => ({ ...props.initialVault }));
+  const [isSaving, setIsSaving] = useState(false);
+
+  /** 读取并裁剪用户选择的图标，统一保存为 1:1 PNG。 */
+  function handleIconUpload(event: ChangeEvent<HTMLInputElement>): void {
+    const file = event.currentTarget.files?.[0];
+    if (!file || !file.type.startsWith('image/')) {
+      window.electronAPI.showTip('warn', '请选择图片文件作为密码库图标');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        return;
+      }
+
+      const image = new Image();
+      image.onload = () => {
+        const size = Math.min(image.naturalWidth, image.naturalHeight);
+        const canvas = document.createElement('canvas');
+        canvas.width = 256;
+        canvas.height = 256;
+        const context = canvas.getContext('2d');
+        if (!context) {
+          window.electronAPI.showTip('error', '无法处理密码库图标');
+          return;
+        }
+
+        context.drawImage(
+          image,
+          (image.naturalWidth - size) / 2,
+          (image.naturalHeight - size) / 2,
+          size,
+          size,
+          0,
+          0,
+          256,
+          256,
+        );
+        setDraft((current) => ({ ...current, icon: canvas.toDataURL('image/png') }));
+        console.info('[vault-editor] custom icon loaded');
+      };
+      image.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+    event.currentTarget.value = '';
+  }
+
+  /** 校验并提交密码库编辑结果。 */
+  async function handleSubmit(): Promise<void> {
+    if (!draft.name.trim()) {
+      window.electronAPI.showTip('warn', '密码库名称不能为空');
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      await props.onSave({
+        ...draft,
+        name: draft.name.trim(),
+        description: draft.description.trim(),
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  return (
+    <div className="modal-backdrop vault-editor-backdrop" role="presentation" onClick={props.onClose}>
+      <div
+        className="vault-editor-dialog panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="vault-editor-title"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="settings-section-head">
+          <div>
+            <p className="eyebrow">Vault Editor</p>
+            <h2 id="vault-editor-title">{draft.isDefault ? '编辑默认密码库' : '编辑密码库'}</h2>
+            <p>密码库名称、备注和图标可以随时修改。</p>
+          </div>
+          <button type="button" className="icon-button" onClick={props.onClose} aria-label="取消编辑密码库">×</button>
+        </div>
+
+        <Field label="名称">
+          <ClearableInput
+            value={draft.name}
+            onChange={(event) => setDraft((current) => ({ ...current, name: event.currentTarget.value }))}
+            onClear={() => setDraft((current) => ({ ...current, name: '' }))}
+            placeholder="例如：个人、工作、实验室"
+          />
+        </Field>
+        <Field label="备注">
+          <ClearableTextarea
+            value={draft.description}
+            onChange={(event) => setDraft((current) => ({ ...current, description: event.currentTarget.value }))}
+            onClear={() => setDraft((current) => ({ ...current, description: '' }))}
+            rows={3}
+            placeholder="说明这个密码库的用途"
+          />
+        </Field>
+        <div className="field">
+          <span>图标</span>
+          <div className="vault-icon-picker">
+            {BUILT_IN_VAULT_ICONS.map((icon) => (
+              <button
+                type="button"
+                key={icon}
+                className={draft.icon === icon ? 'vault-icon-option active' : 'vault-icon-option'}
+                onClick={() => setDraft((current) => ({ ...current, icon }))}
+              >
+                {icon}
+              </button>
+            ))}
+            <label className="vault-icon-upload">
+              上传 1:1 图片
+              <input type="file" accept="image/*" onChange={handleIconUpload} />
+            </label>
+          </div>
+          {draft.icon.startsWith('data:') && <img className="vault-custom-icon-preview" src={draft.icon} alt="自定义密码库图标预览" />}
+        </div>
+        <div className="action-row vault-editor-actions">
+          <button type="button" className="ghost-button" onClick={props.onClose} disabled={isSaving}>取消</button>
+          <button type="button" className="primary-button" onClick={() => void handleSubmit()} disabled={isSaving}>
+            {isSaving ? '保存中…' : '保存密码库'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** 将助手返回的 Markdown 块级语法渲染为 React 节点。 */
 function MarkdownContent({ content }: { content: string }): ReactNode {
   const lines = normalizeMarkdownSource(content).split('\n');
   const nodes: ReactNode[] = [];
