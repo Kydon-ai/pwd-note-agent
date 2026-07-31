@@ -1,4 +1,4 @@
-import { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ChangeEvent, type ChangeEventHandler, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ChangeEvent, type ChangeEventHandler, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 type UrlProtocol = 'https://' | 'http://';
@@ -126,6 +126,7 @@ function App() {
   const [showVaultManager, setShowVaultManager] = useState(false);
   const [batchImportText, setBatchImportText] = useState('');
   const [openActionMenuKey, setOpenActionMenuKey] = useState<string | null>(null);
+  const [openActionMenuPosition, setOpenActionMenuPosition] = useState<{ top: number; right: number } | null>(null);
   const [renameDialog, setRenameDialog] = useState<RenameDialogState | null>(null);
   const [vaults, setVaults] = useState<PasswordVault[]>([]);
   const [activeVaultId, setActiveVaultId] = useState('default');
@@ -200,10 +201,35 @@ function App() {
       return;
     }
 
-    const closeMenu = () => setOpenActionMenuKey(null);
+    const closeMenu = () => {
+      setOpenActionMenuKey(null);
+      setOpenActionMenuPosition(null);
+    };
     document.addEventListener('click', closeMenu);
     return () => document.removeEventListener('click', closeMenu);
   }, [openActionMenuKey]);
+
+  /** 在父级记录项的位置打开操作菜单，避免被滚动容器裁剪。 */
+  function handleToggleActionMenu(event: MouseEvent<HTMLButtonElement>, menuKey: string): void {
+    event.stopPropagation();
+    if (openActionMenuKey === menuKey) {
+      setOpenActionMenuKey(null);
+      setOpenActionMenuPosition(null);
+      return;
+    }
+
+    const parentItem = event.currentTarget.closest('.record-item-row, .session-item');
+    const parentRect = parentItem?.getBoundingClientRect();
+    if (!parentRect) {
+      return;
+    }
+
+    setOpenActionMenuPosition({
+      top: parentRect.top,
+      right: Math.max(8, window.innerWidth - parentRect.right),
+    });
+    setOpenActionMenuKey(menuKey);
+  }
 
   /** 保存助手会话，使用 ref 读取最新数据以避免流式订阅捕获旧闭包。 */
   const persistAssistantSession = useCallback(async (sessionId: string, messages: UiChatMessage[], titleHint: string): Promise<void> => {
@@ -542,7 +568,8 @@ function App() {
     try {
       const targetVaultId = activeVaultIdRef.current;
       const record = draftToRecord({ ...draft, vaultId: targetVaultId });
-      console.info('[Pwd-Note] 保存密钥记录', { recordId: record.id, vaultId: record.vaultId });
+      console.info('[Pwd-Note] save pwd recorder', { recordId: record.id, vaultId: record.vaultId });
+      console.info("[Pwd-Note] targetVaultId:",targetVaultId)
       const saved = await window.electronAPI.saveVaultRecord(record, targetVaultId);
       await refreshRecords(deferredSearchInput);
       startTransition(() => {
@@ -1424,10 +1451,7 @@ function App() {
                         <button
                           type="button"
                           className="ghost-button more-button"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setOpenActionMenuKey((current) => current === `record:${record.id}` ? null : `record:${record.id}`);
-                          }}
+                          onClick={(event) => handleToggleActionMenu(event, `record:${record.id}`)}
                           aria-label="打开密钥操作菜单"
                           aria-expanded={openActionMenuKey === `record:${record.id}`}
                           title="更多操作"
@@ -1435,7 +1459,12 @@ function App() {
                           …
                         </button>
                         {openActionMenuKey === `record:${record.id}` && (
-                          <div className="item-action-menu" role="menu" onClick={(event) => event.stopPropagation()}>
+                          <div
+                            className="item-action-menu"
+                            role="menu"
+                            style={openActionMenuPosition ? { top: openActionMenuPosition.top, right: openActionMenuPosition.right } : undefined}
+                            onClick={(event) => event.stopPropagation()}
+                          >
                             <button type="button" role="menuitem" onClick={() => void handleToggleRecordPinned(record)}>
                               {record.isPinned ? '取消置顶' : '置顶'}
                             </button>
@@ -1777,10 +1806,7 @@ function App() {
                             <button
                               type="button"
                               className="ghost-button more-button"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                setOpenActionMenuKey((current) => current === `session:${session.id}` ? null : `session:${session.id}`);
-                              }}
+                              onClick={(event) => handleToggleActionMenu(event, `session:${session.id}`)}
                               aria-label="打开会话操作菜单"
                               aria-expanded={openActionMenuKey === `session:${session.id}`}
                               title="更多操作"
@@ -1788,7 +1814,12 @@ function App() {
                               …
                             </button>
                             {openActionMenuKey === `session:${session.id}` && (
-                              <div className="item-action-menu" role="menu" onClick={(event) => event.stopPropagation()}>
+                              <div
+                                className="item-action-menu"
+                                role="menu"
+                                style={openActionMenuPosition ? { top: openActionMenuPosition.top, right: openActionMenuPosition.right } : undefined}
+                                onClick={(event) => event.stopPropagation()}
+                              >
                                 <button type="button" role="menuitem" onClick={() => void handleToggleSessionPinned(session)}>
                                   {session.isPinned ? '取消置顶' : '置顶'}
                                 </button>
