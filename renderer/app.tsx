@@ -976,6 +976,16 @@ function App() {
       : [...current, vaultId]);
   }
 
+  /** 选择全部密码库用于导出。 */
+  function selectAllExportVaults(): void {
+    setExportVaultIds(vaults.map((vault) => vault.id));
+  }
+
+  /** 清空密码库导出选择。 */
+  function clearExportVaults(): void {
+    setExportVaultIds([]);
+  }
+
   /** 隐藏或显示左侧密钥目录，并在重新显示时刷新目录。 */
   function handleToggleVaultDirectory(): void {
     if (isVaultDirectoryVisible) {
@@ -1980,9 +1990,18 @@ function App() {
                     <option value="pbkdf2-sha512-high" disabled={!supportedVaultKeyDerivations.includes('pbkdf2-sha512-high')}>PBKDF2-SHA512（高强度）</option>
                   </select>
                 </Field>
-                <div className="vault-export-selector">
+                <details className="vault-export-selector">
+                  <summary className="vault-export-summary">
+                    <span>导出密码库</span>
+                    <span className="vault-export-count">已选 {vaults.filter((vault) => exportVaultIds.includes(vault.id)).length}/{vaults.length}</span>
+                  </summary>
                   <span>导出密码库</span>
-                  <div className="vault-export-options">
+                  <div className="vault-export-menu">
+                    <div className="vault-export-menu-actions">
+                      <button type="button" className="ghost-button" onClick={selectAllExportVaults}>全选</button>
+                      <button type="button" className="ghost-button" onClick={clearExportVaults}>清空</button>
+                    </div>
+                    <div className="vault-export-options">
                     {vaults.map((vault) => (
                       <label key={vault.id} className="toggle-line vault-export-option">
                         <input
@@ -1993,8 +2012,9 @@ function App() {
                         <span>{vault.icon.startsWith('data:') ? '🖼️' : vault.icon} {vault.name}</span>
                       </label>
                     ))}
+                    </div>
                   </div>
-                </div>
+                </details>
                 <div className="settings-button-row">
                   <button type="button" className="primary-button" onClick={() => void handleExportVault()}>
                     导出加密库
