@@ -292,6 +292,8 @@ button:disabled { cursor: not-allowed; opacity: 0.5; transform: none !important;
 .vault-editor-card { display: grid; align-content: start; gap: 12px; padding: 14px; border: 1px solid var(--line); background: var(--gray-light); }
 .vault-editor-backdrop { z-index: 58; }
 .vault-editor-dialog { display: grid; gap: 14px; width: min(560px, 100%); max-height: 88vh; overflow: auto; padding: 22px; }
+.vault-editor-dialog textarea { min-height: 84px; resize: vertical; }
+.form-error { margin: 0; padding: 8px 10px; border-left: 3px solid var(--red); color: var(--red); background: #fff5f5; font-size: .82rem; line-height: 1.45; }
 .rename-backdrop { z-index: 59; }
 .rename-dialog { display: grid; gap: 14px; width: min(420px, 100%); padding: 22px; }
 .rename-actions { justify-content: flex-end; }

@@ -1,4 +1,4 @@
-import { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ChangeEvent, type ChangeEventHandler, type KeyboardEvent, type ReactNode } from 'react';
+import { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ChangeEvent, type ChangeEventHandler, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 type UrlProtocol = 'https://' | 'http://';
@@ -917,10 +917,10 @@ function App() {
 
   /** 读取用户选择的图标并裁剪为 1:1 data URL，保证不同尺寸资源显示一致。 */
   /** 保存密码库编辑草稿并刷新左侧导航。 */
-  async function handleSaveVault(vault: PasswordVault): Promise<void> {
+  async function handleSaveVault(vault: PasswordVault): Promise<boolean> {
     if (!vault.name.trim()) {
       window.electronAPI.showTip('warn', '密码库名称不能为空');
-      return;
+      return false;
     }
 
     try {
@@ -933,8 +933,10 @@ function App() {
       setVaults((current) => [...current.filter((vault) => vault.id !== saved.id), saved]);
       setVaultEditorDraft(null);
       window.electronAPI.showTip('success', '密码库已保存');
+      return true;
     } catch (error) {
       window.electronAPI.showTip('error', error instanceof Error ? error.message : '保存密码库失败');
+      return false;
     }
   }
 
@@ -2298,7 +2300,7 @@ function App() {
       )}
 
       {vaultEditorDraft && (
-        <VaultEditorDialog
+        <VaultEditorDialogRewrite
           initialVault={vaultEditorDraft}
           onClose={() => setVaultEditorDraft(null)}
           onSave={handleSaveVault}
@@ -2478,6 +2480,178 @@ function RenameDialog(props: RenameDialogProps): ReactNode {
           <button type="button" className="primary-button" onClick={() => void handleSubmit()} disabled={isSaving}>保存</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+interface VaultEditorDialogRewriteProps {
+  initialVault: PasswordVault;
+  onClose: () => void;
+  onSave: (vault: PasswordVault) => Promise<boolean>;
+}
+
+/** 将用户选择的图标裁剪为安全的 1:1 PNG，失败时由弹窗显示错误而不是让页面崩溃。 */
+function loadVaultIcon(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('读取图标文件失败'));
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        reject(new Error('图标文件内容无效'));
+        return;
+      }
+
+      const image = new Image();
+      image.onerror = () => reject(new Error('图标图片无法解析'));
+      image.onload = () => {
+        try {
+          const size = Math.min(image.naturalWidth, image.naturalHeight);
+          if (!size) {
+            reject(new Error('图标图片尺寸无效'));
+            return;
+          }
+
+          const canvas = document.createElement('canvas');
+          canvas.width = 256;
+          canvas.height = 256;
+          const context = canvas.getContext('2d');
+          if (!context) {
+            reject(new Error('当前环境不支持图标处理'));
+            return;
+          }
+
+          context.drawImage(
+            image,
+            (image.naturalWidth - size) / 2,
+            (image.naturalHeight - size) / 2,
+            size,
+            size,
+            0,
+            0,
+            256,
+            256,
+          );
+          resolve(canvas.toDataURL('image/png'));
+        } catch (error) {
+          reject(error instanceof Error ? error : new Error('图标处理失败'));
+        }
+      };
+      image.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/** 密码库编辑弹窗的新实现：表单状态完全局部化，并用原生 form 提交链路避免白屏。 */
+function VaultEditorDialogRewrite(props: VaultEditorDialogRewriteProps): ReactNode {
+  const [draft, setDraft] = useState<PasswordVault>(() => ({ ...props.initialVault }));
+  const [isSaving, setIsSaving] = useState(false);
+  const [isLoadingIcon, setIsLoadingIcon] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
+
+  /** 支持 Escape 关闭弹窗，避免用户被异常状态锁在遮罩层中。 */
+  useEffect(() => {
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape' && !isSaving && !isLoadingIcon) {
+        props.onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isLoadingIcon, isSaving, props.onClose]);
+
+  /** 读取自定义图标并更新局部草稿。 */
+  async function handleIconChange(event: ChangeEvent<HTMLInputElement>): Promise<void> {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) {
+      return;
+    }
+    if (!file.type.startsWith('image/')) {
+      setErrorMessage('请选择图片文件作为密码库图标');
+      return;
+    }
+
+    setErrorMessage('');
+    setIsLoadingIcon(true);
+    try {
+      const icon = await loadVaultIcon(file);
+      setDraft((current) => ({ ...current, icon }));
+      console.info('[vault-editor] custom icon loaded');
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : '图标处理失败');
+    } finally {
+      setIsLoadingIcon(false);
+    }
+  }
+
+  /** 校验并保存密码库，保存失败时保持弹窗可继续编辑。 */
+  async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    const name = draft.name.trim();
+    if (!name) {
+      setErrorMessage('密码库名称不能为空');
+      return;
+    }
+
+    setErrorMessage('');
+    setIsSaving(true);
+    try {
+      const saved = await props.onSave({
+        ...draft,
+        name,
+        description: draft.description.trim(),
+      });
+      if (saved) {
+        props.onClose();
+      }
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : '保存密码库失败');
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  return (
+    <div className="modal-backdrop vault-editor-backdrop" role="presentation" onClick={props.onClose}>
+      <form className="vault-editor-dialog panel" role="dialog" aria-modal="true" aria-labelledby="vault-editor-rewrite-title" onSubmit={(event) => void handleSubmit(event)} onClick={(event) => event.stopPropagation()}>
+        <div className="settings-section-head">
+          <div>
+            <p className="eyebrow">Vault Editor</p>
+            <h2 id="vault-editor-rewrite-title">{draft.isDefault ? '编辑默认密码库' : '新增密码库'}</h2>
+            <p>名称和备注只在点击保存后写入本地密码库。</p>
+          </div>
+          <button type="button" className="icon-button" onClick={props.onClose} disabled={isSaving || isLoadingIcon} aria-label="关闭密码库弹窗">×</button>
+        </div>
+
+        <label className="field">
+          <span>名称</span>
+          <input autoFocus required value={draft.name} onChange={(event) => setDraft((current) => ({ ...current, name: event.currentTarget.value }))} placeholder="例如：个人、工作、实验室" />
+        </label>
+        <label className="field">
+          <span>备注</span>
+          <textarea rows={3} value={draft.description} onChange={(event) => setDraft((current) => ({ ...current, description: event.currentTarget.value }))} placeholder="说明这个密码库的用途" />
+        </label>
+        <div className="field">
+          <span>图标</span>
+          <div className="vault-icon-picker">
+            {BUILT_IN_VAULT_ICONS.map((icon) => (
+              <button type="button" key={icon} className={draft.icon === icon ? 'vault-icon-option active' : 'vault-icon-option'} onClick={() => setDraft((current) => ({ ...current, icon }))} disabled={isSaving || isLoadingIcon}>{icon}</button>
+            ))}
+            <label className="vault-icon-upload">
+              {isLoadingIcon ? '处理中…' : '上传 1:1 图片'}
+              <input type="file" accept="image/*" onChange={(event) => void handleIconChange(event)} disabled={isSaving || isLoadingIcon} />
+            </label>
+          </div>
+          {draft.icon.startsWith('data:') && <img className="vault-custom-icon-preview" src={draft.icon} alt="自定义密码库图标预览" />}
+        </div>
+        {errorMessage && <p className="form-error" role="alert">{errorMessage}</p>}
+        <div className="action-row vault-editor-actions">
+          <button type="button" className="ghost-button" onClick={props.onClose} disabled={isSaving || isLoadingIcon}>取消</button>
+          <button type="submit" className="primary-button" disabled={isSaving || isLoadingIcon}>{isSaving ? '保存中…' : '保存密码库'}</button>
+        </div>
+      </form>
     </div>
   );
 }
