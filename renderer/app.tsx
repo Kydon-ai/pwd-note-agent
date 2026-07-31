@@ -2117,16 +2117,25 @@ function App() {
                 </div>
                 <span className="status-mark">后台执行</span>
               </div>
-              <div className="settings-action-grid auto-backup-grid">
-                <label className="toggle-line">
+              <div className="auto-backup-steps">
+                <div className="auto-backup-step">
+                  <div className="auto-backup-step-head">
+                    <span className="auto-backup-step-number">1</span>
+                    <div>
+                      <strong>开启自动备份</strong>
+                      <p>先启用功能，再设置自动执行的时间间隔。</p>
+                    </div>
+                  </div>
+                  <div className="auto-backup-step-body">
+                    <label className="toggle-line">
                   <input
                     type="checkbox"
                     checked={settingsDraft.autoBackup.enabled}
                     onChange={(event) => updateAutoBackupSettings({ enabled: event.currentTarget.checked })}
                   />
                   <span>启用定时自动导出</span>
-                </label>
-                <Field label="自动保存间隔（分钟）">
+                    </label>
+                    <Field label="自动保存间隔（分钟）">
                   <input
                     type="number"
                     min={1}
@@ -2135,8 +2144,19 @@ function App() {
                     onChange={(event) => updateAutoBackupSettings({ intervalMinutes: Number(event.currentTarget.value) || 1 })}
                     style={{"width":'150px'}}
                   />
-                </Field>
-                <Field label="自动备份密码">
+                    </Field>
+                  </div>
+                </div>
+                <div className="auto-backup-step">
+                  <div className="auto-backup-step-head">
+                    <span className="auto-backup-step-number">2</span>
+                    <div>
+                      <strong>配置备份文件</strong>
+                      <p>设置加密密码、保存目录和需要保留的备份份数。</p>
+                    </div>
+                  </div>
+                  <div className="auto-backup-step-body auto-backup-file-settings">
+                    <Field label="自动备份密码">
                   <div className="secret-field settings-secret-field">
                     <input
                       type={isAutoBackupPasswordVisible ? 'text' : 'password'}
@@ -2157,8 +2177,8 @@ function App() {
                       </button>
                     </div>
                   </div>
-                </Field>
-                <Field label="保留备份份数">
+                    </Field>
+                    <Field label="保留备份份数">
                   <input
                     type="number"
                     min={1}
@@ -2166,8 +2186,8 @@ function App() {
                     value={settingsDraft.autoBackup.retentionCount}
                     onChange={(event) => updateAutoBackupSettings({ retentionCount: Number(event.currentTarget.value) || 1 })}
                   />
-                </Field>
-                <div className="field">
+                    </Field>
+                    <div className="field auto-backup-directory-field">
                   <span>存储位置</span>
                   <div className="directory-picker-row">
                     <ClearableInput
@@ -2181,20 +2201,33 @@ function App() {
                       选择文件夹
                     </button>
                   </div>
+                    </div>
+                  </div>
                 </div>
               </div>
-              <p className="settings-help">自动备份使用独立密码加密，每次生成一个快照，并按保留份数自动清理旧文件。</p>
-              <div className="field full auto-backup-restore-field">
-                <span>恢复自动备份</span>
-                <div className="auto-backup-restore-row">
-                  <select value={selectedAutoBackupPath} onChange={(event) => setSelectedAutoBackupPath(event.currentTarget.value)}>
-                    <option value="">请选择备份快照</option>
-                    {autoBackupFiles.map((file) => (
-                      <option key={file.path} value={file.path}>{file.name}（{formatTime(file.createdAt)}）</option>
-                    ))}
-                  </select>
-                  <button type="button" className="ghost-button" onClick={() => void handleRefreshAutoBackups()}>刷新列表</button>
-                  <button type="button" className="primary-button" disabled={isBusy || !selectedAutoBackupPath} onClick={() => void handleRestoreAutoBackup()}>恢复选中备份</button>
+              <p className="settings-help auto-backup-flow-note">操作顺序：1 开启功能 → 2 完成配置 → 点击底部“保存设置” → 3 需要时选择快照恢复。备份文件使用独立密码加密，并按保留份数自动清理旧文件。</p>
+              <div className="auto-backup-step">
+                <div className="auto-backup-step-head">
+                  <span className="auto-backup-step-number">3</span>
+                  <div>
+                    <strong>恢复历史快照</strong>
+                    <p>选择要恢复的备份后，当前密码库、密钥记录和会话将被替换。</p>
+                  </div>
+                </div>
+                <div className="auto-backup-step-body">
+                  <div className="field auto-backup-restore-field">
+                    <span>恢复自动备份</span>
+                    <div className="auto-backup-restore-row">
+                      <select value={selectedAutoBackupPath} onChange={(event) => setSelectedAutoBackupPath(event.currentTarget.value)}>
+                        <option value="">请选择备份快照</option>
+                        {autoBackupFiles.map((file) => (
+                          <option key={file.path} value={file.path}>{file.name}（{formatTime(file.createdAt)}）</option>
+                        ))}
+                      </select>
+                      <button type="button" className="ghost-button" onClick={() => void handleRefreshAutoBackups()}>刷新列表</button>
+                      <button type="button" className="primary-button" disabled={isBusy || !selectedAutoBackupPath} onClick={() => void handleRestoreAutoBackup()}>恢复选中备份</button>
+                    </div>
+                  </div>
                 </div>
               </div>
             </section>

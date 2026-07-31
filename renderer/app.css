@@ -325,6 +325,17 @@ button:disabled { cursor: not-allowed; opacity: 0.5; transform: none !important;
 .settings-section-head { align-items: flex-start; }
 .settings-section-head h3 { margin: 0; }
 .settings-section-head p { margin: 4px 0 0; color: var(--gray); font-size: 0.85rem; }
+.auto-backup-steps { display: grid; gap: 10px; }
+.auto-backup-step { display: grid; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--white); }
+.auto-backup-step-head { display: flex; align-items: flex-start; gap: 10px; }
+.auto-backup-step-number { display: grid; flex: 0 0 26px; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--blue); color: var(--white); font-weight: 700; line-height: 1; }
+.auto-backup-step-head strong { display: block; color: var(--black); }
+.auto-backup-step-head p { margin: 3px 0 0; color: var(--gray); font-size: 0.8rem; line-height: 1.45; }
+.auto-backup-step-body { display: grid; gap: 12px; align-items: end; }
+.auto-backup-step:first-child .auto-backup-step-body { grid-template-columns: minmax(0, 1fr) minmax(160px, 0.55fr); }
+.auto-backup-file-settings { grid-template-columns: minmax(0, 1fr) minmax(160px, 0.45fr); }
+.auto-backup-directory-field { grid-column: 1 / -1; }
+.auto-backup-flow-note { padding: 9px 11px; border: 1px dashed var(--line); border-radius: 4px; background: var(--gray-light); }
 .settings-action-grid { display: grid; grid-template-columns: minmax(180px, 0.8fr) minmax(180px, 0.8fr) minmax(360px, 1.6fr); align-items: end; gap: 12px; min-width: 0; }
 .settings-button-row { justify-content: flex-end; }
 .settings-button-row.export-actions { grid-column: 1 / -1; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; flex-wrap: nowrap; align-items: center; justify-content: flex-start; }
@@ -359,6 +370,8 @@ button:disabled { cursor: not-allowed; opacity: 0.5; transform: none !important;
   .workspace-grid.assistant-closed, .workspace-grid.assistant-open { grid-template-columns: 1fr; }
   .workspace-grid.directory-hidden.assistant-open { grid-template-columns: 1fr; }
   .editor-grid, .generator-grid, .settings-grid, .settings-action-grid { grid-template-columns: 1fr; }
+  .auto-backup-step:first-child .auto-backup-step-body, .auto-backup-file-settings { grid-template-columns: 1fr; }
+  .auto-backup-directory-field { grid-column: auto; }
   .generator-rule-grid { grid-template-columns: 1fr; }
   .auto-backup-restore-row { grid-template-columns: 1fr; }
   .settings-button-row { justify-content: stretch; }
