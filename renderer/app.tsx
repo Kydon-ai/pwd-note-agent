@@ -52,7 +52,7 @@ interface RenameDialogState {
   value: string;
 }
 
-interface VaultEditorDraft extends PasswordVault {}
+interface VaultEditorDraft extends PasswordVault { }
 
 const BUILT_IN_VAULT_ICONS = ['🔐', '🗝️', '💼', '🏠', '🛡️', '☁️', '💳', '🧪'];
 
@@ -387,13 +387,13 @@ function App() {
         setChatMessages((current) => current.map((message) => (
           message.id === messageId
             ? {
-                ...message,
-                content: event.response?.reply || '已完成。',
-                actions: event.response?.actions,
-                toolTrace: event.response?.toolTrace,
-                provider: event.response?.provider,
-                model: event.response?.model,
-              }
+              ...message,
+              content: event.response?.reply || '已完成。',
+              actions: event.response?.actions,
+              toolTrace: event.response?.toolTrace,
+              provider: event.response?.provider,
+              model: event.response?.model,
+            }
             : message
         )));
         streamRequestIdRef.current = null;
@@ -606,12 +606,12 @@ function App() {
   function updateAutoBackupSettings(patch: Partial<AutoBackupSettings>): void {
     setSettingsDraft((current) => current
       ? {
-          ...current,
-          autoBackup: {
-            ...current.autoBackup,
-            ...patch,
-          },
-        }
+        ...current,
+        autoBackup: {
+          ...current.autoBackup,
+          ...patch,
+        },
+      }
       : current);
   }
 
@@ -1354,414 +1354,61 @@ function App() {
             </div>
           )}
           <div className={showVaultManager ? 'workspace-shell page-hidden' : isAssistantOpen ? 'workspace-shell assistant-open' : 'workspace-shell assistant-closed'}>
-        <div className={`workspace-grid ${isAssistantOpen ? 'assistant-open' : 'assistant-closed'}${isVaultDirectoryVisible ? '' : ' directory-hidden'}`}>
-          {isVaultDirectoryVisible && <aside ref={sidebarRef} className="sidebar panel">
-            <div className="panel-head">
-              <div>
-                {/* <p className="eyebrow">Vault Index</p> */}
-                <h2>{activeVault ? `${activeVault.icon.startsWith('data:') ? '🖼️' : activeVault.icon} ${activeVault.name}` : '密钥目录'}</h2>
-              </div>
-              <div className="directory-head-actions">
-                <span className="count-badge">{recordSummaries.length}</span>
-                <button type="button" className="primary-button directory-new-button" onClick={handleNewRecord}>
-                  新建密钥
-                </button>
-              </div>
-            </div>
-            <div className="search-box">
-              <ClearableInput
-                value={searchInput}
-                onChange={(event) => setSearchInput(event.currentTarget.value)}
-                onClear={() => setSearchInput('')}
-                placeholder="搜索账号、域名、标签、说明"
-              />
-            </div>
-            <div className="record-list">
-              {recordSummaries.map((record) => (
-                <div key={record.id} className="record-item-row">
-                <button
-                  type="button"
-                  className={selectedRecordId === record.id ? 'record-item active' : 'record-item'}
-                  onClick={() => {
-                    startTransition(() => {
-                      setSelectedRecordId(record.id);
-                    });
-                  }}
-                >
-                  <div className="record-item-head">
-                    <strong>{record.title}</strong>
-                    <span>{formatTime(record.updateTime ?? record.createTime)}</span>
-                  </div>
-                  <p>{record.preview}</p>
-                  <div className="tag-row">
-                    {record.tags.map((tag) => (
-                      <span key={tag} className="tag-pill">
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  className="legacy-pin-action"
-                  onClick={() => void handleToggleRecordPinned(record)}
-                  aria-label={record.isPinned ? '取消置顶密钥' : '置顶密钥'}
-                  title={record.isPinned ? '取消置顶' : '置顶'}
-                >
-                  {record.isPinned ? '★ 已置顶' : '☆ 置顶'}
-                </button>
-                <div className="item-actions-wrap">
-                  <button
-                    type="button"
-                    className="ghost-button more-button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setOpenActionMenuKey((current) => current === `record:${record.id}` ? null : `record:${record.id}`);
-                    }}
-                    aria-label="打开密钥操作菜单"
-                    aria-expanded={openActionMenuKey === `record:${record.id}`}
-                    title="更多操作"
-                  >
-                    …
-                  </button>
-                  {openActionMenuKey === `record:${record.id}` && (
-                    <div className="item-action-menu" role="menu" onClick={(event) => event.stopPropagation()}>
-                      <button type="button" role="menuitem" onClick={() => void handleToggleRecordPinned(record)}>
-                        {record.isPinned ? '取消置顶' : '置顶'}
-                      </button>
-                      <button type="button" role="menuitem" onClick={() => handleOpenRenameDialog('record', record.id, record.account || record.title)}>
-                        重命名
-                      </button>
-                      <button type="button" role="menuitem" className="danger" onClick={() => void handleDeleteRecordById(record.id, record.title)}>
-                        删除
-                      </button>
-                    </div>
-                  )}
-                </div>
-                </div>
-              ))}
-              {recordSummaries.length === 0 && (
-                <div className="empty-block">
-                  <p>没有匹配记录</p>
-                  <span>试试换个关键词，或者直接新建一条。</span>
-                </div>
-              )}
-            </div>
-          </aside>}
-
-          <main className="editor-panel panel">
-            <div className="panel-head">
-              <div>
-                {/* <p className="eyebrow">Record Studio</p> */}
-                <h2>{selectedSummary ? '编辑密钥详情' : '新增密钥'}</h2>
-              </div>
-              <div className="meta-pair">
-                <span>{selectedSummary ? '已选中记录' : '新记录'}</span>
-              </div>
-            </div>
-
-            {hasUnavailableSecret && (
-              <div className="warning-block">
-                <strong>当前记录的密钥内容无法解密</strong>
-                <p>{draft.secretError ?? '这条记录的元数据仍可查看，但密钥明文暂时不可用。'}</p>
-                {draft.content.trim() ? (
-                  <span>你已经填入了新的密钥内容，保存后会使用当前本地密钥重新加密这条记录。</span>
-                ) : (
-                  <span>如果你记得原密钥，可以直接重新录入后保存，或从旧配置/备份恢复。</span>
-                )}
-              </div>
-            )}
-
-            <div className="editor-scroll">
-              <div className="editor-layout">
-                <section className="editor-main-stack">
-                  <div className="editor-grid">
-                    <Field label="账户名">
-                      <CopyableInput
-                        value={draft.account}
-                        onChange={(event) => updateDraft('account', event.currentTarget.value)}
-                        onCopy={() => void handleCopyField(draft.account, '账户名')}
-                        onClear={() => updateDraft('account', '')}
-                        copyLabel="账户名"
-                        placeholder="例如：GitHub / 公司邮箱 / 生产数据库"
-                      />
-                    </Field>
-
-                    <Field label="标签">
-                      <ClearableInput
-                        value={draft.tagsText}
-                        onChange={(event) => updateDraft('tagsText', event.currentTarget.value)}
-                        onClear={() => updateDraft('tagsText', '')}
-                        placeholder="例如：工作, 支付, 重要"
-                      />
-                    </Field>
-
-                    <Field label="密钥内容" full>
-                      <div className="secret-field">
-                        <input
-                          className="secret-input"
-                          type={isSecretVisible ? 'text' : 'password'}
-                          value={draft.content}
-                          onChange={(event) => updateDraft('content', event.currentTarget.value)}
-                          placeholder="输入密码、Token、API Key 或其他密钥内容"
-                          autoComplete="new-password"
-                        />
-                        <div className="secret-actions">
-                          {
-                            draft.content && (<button
-                              type="button"
-                              className="ghost-button secret-action-button clear-action-button"
-                              onClick={() => updateDraft('content', '')}
-                              aria-label="清空密钥"
-                              title="清空密钥"
-                            >
-                              ×
-                            </button>)
-                          }
-                          <button
-                            type="button"
-                            className="ghost-button secret-action-button icon-action-button"
-                            onClick={() => setIsSecretVisible((visible) => !visible)}
-                            aria-label={isSecretVisible ? '隐藏密钥' : '显示密钥'}
-                            title={isSecretVisible ? '隐藏密钥' : '显示密钥'}
-                          >
-                            <img src={isSecretVisible ? 'assets/png/eye-crossed.png' : 'assets/png/eye.png'} alt="" aria-hidden="true" />
-                            {isSecretVisible ? '隐藏' : '查看'}
-                          </button>
-                          <button
-                            type="button"
-                            className="ghost-button secret-action-button icon-action-button"
-                            onClick={() => void handleCopySecret()}
-                            aria-label="复制密钥"
-                            title="复制密钥"
-                          >
-                            <img src="assets/png/copy.png" alt="" aria-hidden="true" />
-                            复制
-                          </button>
-                        </div>
-                      </div>
-                    </Field>
-
-                    <Field label="使用网址" full>
-                      <div className="url-row">
-                        <select
-                          value={draft.urlProtocol}
-                          onChange={(event) => updateDraft('urlProtocol', event.currentTarget.value as UrlProtocol)}
-                        >
-                          <option value="https://">https://</option>
-                          <option value="http://">http://</option>
-                        </select>
-                        <CopyableInput
-                          value={draft.urlAddress}
-                          onChange={(event) => syncUrlInput(event.currentTarget.value)}
-                          onCopy={() => void handleCopyField(buildUrl(draft.urlProtocol, draft.urlAddress), '网址')}
-                          onClear={() => updateDraft('urlAddress', '')}
-                          copyLabel="网址"
-                          placeholder="example.com/login"
-                        />
-                      </div>
-                    </Field>
-
-                    <Field label="说明" full>
-                      <ClearableTextarea
-                        className="description-textarea"
-                        value={draft.description}
-                        onChange={(event) => updateDraft('description', event.currentTarget.value)}
-                        onClear={() => updateDraft('description', '')}
-                        rows={4}
-                        placeholder="记录用途、注意事项、对应环境、轮换说明"
-                      />
-                    </Field>
-                  </div>
-                </section>
-
-                <aside className="editor-side-stack">
-                  <section className="generator-panel">
-                    <div className="generator-head">
-                      <div>
-                        {/* <p className="eyebrow">Random Generator</p> */}
-                        <h3>随机密钥生成</h3>
-                      </div>
-                      <div className="generator-actions">
-                        <button
-                          type="button"
-                          className="ghost-button"
-                          disabled={isBusy}
-                          onClick={() => void handleBatchGenerateAndSave()}
-                        >
-                          批量
-                        </button>
-                        <button
-                          type="button"
-                          className="ghost-button"
-                          disabled={isBusy}
-                          onClick={() => void handleViewVault()}
-                        >
-                          查看
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="generator-grid">
-                      <Field label="最小长度">
-                        <input
-                          type="number"
-                          min={4}
-                          max={128}
-                          value={generatorOptions.minLength}
-                          onChange={(event) => updateGeneratorOption('minLength', Number(event.currentTarget.value) || 4)}
-                        />
-                      </Field>
-
-                      <Field label="最大长度">
-                        <input
-                          type="number"
-                          min={4}
-                          max={128}
-                          value={generatorOptions.maxLength}
-                          onChange={(event) => updateGeneratorOption('maxLength', Number(event.currentTarget.value) || 4)}
-                        />
-                      </Field>
-                    </div>
-
-                    <div className="generator-rule-grid">
-                      <label className="generator-rule">
-                        <input
-                          type="checkbox"
-                          checked={generatorOptions.uppercase}
-                          onChange={(event) => updateGeneratorOption('uppercase', event.currentTarget.checked)}
-                        />
-                        <span>必含大写字母</span>
-                      </label>
-                      <label className="generator-rule">
-                        <input
-                          type="checkbox"
-                          checked={generatorOptions.lowercase}
-                          onChange={(event) => updateGeneratorOption('lowercase', event.currentTarget.checked)}
-                        />
-                        <span>必含小写字母</span>
-                      </label>
-                      <label className="generator-rule">
-                        <input
-                          type="checkbox"
-                          checked={generatorOptions.numbers}
-                          onChange={(event) => updateGeneratorOption('numbers', event.currentTarget.checked)}
-                        />
-                        <span>必含数字</span>
-                      </label>
-                      <label className="generator-rule">
-                        <input
-                          type="checkbox"
-                          checked={generatorOptions.symbols}
-                          onChange={(event) => updateGeneratorOption('symbols', event.currentTarget.checked)}
-                        />
-                        <span>必含特殊符号</span>
-                      </label>
-                    </div>
-
-                    <button type="button" style={{width: '100%'}} className="primary-button" disabled={isBusy} onClick={handleGeneratePassword}>
-                      生成
-                    </button>
-                  </section>
-
-                </aside>
-              </div>
-            </div>
-
-            <div className="action-row record-actions">
-              <button
-                type="button"
-                className="ghost-button danger"
-                disabled={!selectedRecordId}
-                onClick={() => void handleDeleteRecord()}
-              >
-                删除当前
-              </button>
-              <button type="button" className="ghost-button" onClick={handleNewRecord}>
-                清空新建
-              </button>
-              <button type="button" className="primary-button" disabled={isBusy} onClick={() => void handleSaveRecord()}>
-                保存记录
-              </button>
-            </div>
-          </main>
-
-          {isAssistantOpen && (
-            <section className="assistant-panel panel">
-              <div className="panel-head assistant-head">
-                <div>
-                  {/* <p className="eyebrow">Embedded MCP Assistant</p> */}
-                  <h2>密码助手</h2>
-                </div>
-                <div className="assistant-head-actions">
-                  <div className="meta-pair">
-                    <span>
-                      {settings?.assistant.preferredProvider === 'auto'
-                        ? '自动路由'
-                        : settings?.assistant.preferredProvider === 'cloud'
-                          ? '云端模型'
-                          : 'Ollama'}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    className="assistant-collapse-button"
-                    onClick={() => setIsAssistantOpen(false)}
-                    aria-label="收起 AI 助手"
-                    title="收起 AI 助手"
-                  >
-                    收起
-                  </button>
-                </div>
-              </div>
-
-              <div className="assistant-tabs" role="tablist" aria-label="助手视图">
-                <button
-                  type="button"
-                  role="tab"
-                  className={assistantView === 'chat' ? 'assistant-tab active' : 'assistant-tab'}
-                  aria-selected={assistantView === 'chat'}
-                  onClick={() => setAssistantView('chat')}
-                >
-                  当前聊天
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  className={assistantView === 'history' ? 'assistant-tab active' : 'assistant-tab'}
-                  aria-selected={assistantView === 'history'}
-                  onClick={() => setAssistantView('history')}
-                >
-                  会话历史
-                  <span className="tab-count">{assistantSessions.length}</span>
-                </button>
-              </div>
-
-              {assistantView === 'history' && <section className="assistant-session-card">
-                <div className="assistant-session-head">
+            <div className={`workspace-grid ${isAssistantOpen ? 'assistant-open' : 'assistant-closed'}${isVaultDirectoryVisible ? '' : ' directory-hidden'}`}>
+              {isVaultDirectoryVisible && <aside ref={sidebarRef} className="sidebar panel">
+                <div className="panel-head">
                   <div>
-                    <p className="eyebrow">Conversation History</p>
-                    <h3>会话记录</h3>
+                    {/* <p className="eyebrow">Vault Index</p> */}
+                    <h2>{activeVault ? `${activeVault.icon.startsWith('data:') ? '🖼️' : activeVault.icon} ${activeVault.name}` : '密钥目录'}</h2>
                   </div>
-                  <button type="button" className="ghost-button" onClick={handleNewAssistantSession} disabled={isBusy}>
-                    新会话
-                  </button>
+                  <div className="directory-head-actions">
+                    <span className="count-badge">{recordSummaries.length}</span>
+                    <button type="button" className="primary-button directory-new-button" onClick={handleNewRecord}>
+                      新建密钥
+                    </button>
+                  </div>
                 </div>
-                <div className="session-list">
-                  {assistantSessions.map((session) => (
-                    <div key={session.id} className={session.id === currentAssistantSessionId ? 'session-item active' : 'session-item'}>
-                      <button type="button" className="session-select-button" onClick={() => handleSelectAssistantSession(session)} disabled={isBusy}>
-                        <strong>{session.title}</strong>
-                        <span>{formatTime(session.updatedAt)}</span>
+                <div className="search-box">
+                  <ClearableInput
+                    value={searchInput}
+                    onChange={(event) => setSearchInput(event.currentTarget.value)}
+                    onClear={() => setSearchInput('')}
+                    placeholder="搜索账号、域名、标签、说明"
+                  />
+                </div>
+                <div className="record-list">
+                  {recordSummaries.map((record) => (
+                    <div key={record.id} className="record-item-row">
+                      <button
+                        type="button"
+                        className={selectedRecordId === record.id ? 'record-item active' : 'record-item'}
+                        onClick={() => {
+                          startTransition(() => {
+                            setSelectedRecordId(record.id);
+                          });
+                        }}
+                      >
+                        <div className="record-item-head">
+                          <strong>{record.title}</strong>
+                          <span>{formatTime(record.updateTime ?? record.createTime)}</span>
+                        </div>
+                        <p>{record.preview}</p>
+                        <div className="tag-row">
+                          {record.tags.map((tag) => (
+                            <span key={tag} className="tag-pill">
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
                       </button>
                       <button
                         type="button"
                         className="legacy-pin-action"
-                        onClick={() => void handleToggleSessionPinned(session)}
-                        aria-label={session.isPinned ? '取消置顶会话' : '置顶会话'}
-                        title={session.isPinned ? '取消置顶' : '置顶'}
+                        onClick={() => void handleToggleRecordPinned(record)}
+                        aria-label={record.isPinned ? '取消置顶密钥' : '置顶密钥'}
+                        title={record.isPinned ? '取消置顶' : '置顶'}
                       >
-                        {session.isPinned ? '★ 已置顶' : '☆ 置顶'}
+                        {record.isPinned ? '★ 已置顶' : '☆ 置顶'}
                       </button>
                       <div className="item-actions-wrap">
                         <button
@@ -1769,23 +1416,23 @@ function App() {
                           className="ghost-button more-button"
                           onClick={(event) => {
                             event.stopPropagation();
-                            setOpenActionMenuKey((current) => current === `session:${session.id}` ? null : `session:${session.id}`);
+                            setOpenActionMenuKey((current) => current === `record:${record.id}` ? null : `record:${record.id}`);
                           }}
-                          aria-label="打开会话操作菜单"
-                          aria-expanded={openActionMenuKey === `session:${session.id}`}
+                          aria-label="打开密钥操作菜单"
+                          aria-expanded={openActionMenuKey === `record:${record.id}`}
                           title="更多操作"
                         >
                           …
                         </button>
-                        {openActionMenuKey === `session:${session.id}` && (
+                        {openActionMenuKey === `record:${record.id}` && (
                           <div className="item-action-menu" role="menu" onClick={(event) => event.stopPropagation()}>
-                            <button type="button" role="menuitem" onClick={() => void handleToggleSessionPinned(session)}>
-                              {session.isPinned ? '取消置顶' : '置顶'}
+                            <button type="button" role="menuitem" onClick={() => void handleToggleRecordPinned(record)}>
+                              {record.isPinned ? '取消置顶' : '置顶'}
                             </button>
-                            <button type="button" role="menuitem" onClick={() => handleOpenRenameDialog('session', session.id, session.title)}>
+                            <button type="button" role="menuitem" onClick={() => handleOpenRenameDialog('record', record.id, record.account || record.title)}>
                               重命名
                             </button>
-                            <button type="button" role="menuitem" className="danger" onClick={() => void handleDeleteSession(session)}>
+                            <button type="button" role="menuitem" className="danger" onClick={() => void handleDeleteRecordById(record.id, record.title)}>
                               删除
                             </button>
                           </div>
@@ -1793,71 +1440,424 @@ function App() {
                       </div>
                     </div>
                   ))}
-                  {assistantSessions.length === 0 && <span className="session-empty">发送第一条消息后，会话会自动记录在这里。</span>}
-                </div>
-              </section>}
-
-              {assistantView === 'chat' && (
-              <div className="assistant-chat-view">
-              <div className="chat-scroll">
-                {chatMessages.map((message) => (
-                  <article
-                    key={message.id}
-                    className={`${message.role === 'user' ? 'chat-bubble user-bubble' : 'chat-bubble assistant-bubble'}${message.id === streamingMessageId ? ' streaming-bubble' : ''}`}
-                  >
-                    <div className="bubble-head">
-                      <strong>{message.role === 'user' ? '你' : '助手'}</strong>
-                      {message.model && <span>{message.model}</span>}
+                  {recordSummaries.length === 0 && (
+                    <div className="empty-block">
+                      <p>没有匹配记录</p>
+                      <span>试试换个关键词，或者直接新建一条。</span>
                     </div>
-                    <MarkdownContent content={message.content || '正在思考…'} />
-                    {message.actions && message.actions.length > 0 && (
-                      <div className="action-chip-row">
-                        {message.actions.map((action, index) => (
+                  )}
+                </div>
+              </aside>}
+
+              <main className="editor-panel panel">
+                <div className="panel-head">
+                  <div>
+                    {/* <p className="eyebrow">Record Studio</p> */}
+                    <h2>{selectedSummary ? '编辑密钥详情' : '新增密钥'}</h2>
+                  </div>
+                  <div className="meta-pair">
+                    <span>{selectedSummary ? '已选中记录' : '新记录'}</span>
+                  </div>
+                </div>
+
+                {hasUnavailableSecret && (
+                  <div className="warning-block">
+                    <strong>当前记录的密钥内容无法解密</strong>
+                    <p>{draft.secretError ?? '这条记录的元数据仍可查看，但密钥明文暂时不可用。'}</p>
+                    {draft.content.trim() ? (
+                      <span>你已经填入了新的密钥内容，保存后会使用当前本地密钥重新加密这条记录。</span>
+                    ) : (
+                      <span>如果你记得原密钥，可以直接重新录入后保存，或从旧配置/备份恢复。</span>
+                    )}
+                  </div>
+                )}
+
+                <div className="editor-scroll">
+                  <div className="editor-layout">
+                    <section className="editor-main-stack">
+                      <div className="editor-grid">
+                        <Field label="账户名">
+                          <CopyableInput
+                            value={draft.account}
+                            onChange={(event) => updateDraft('account', event.currentTarget.value)}
+                            onCopy={() => void handleCopyField(draft.account, '账户名')}
+                            onClear={() => updateDraft('account', '')}
+                            copyLabel="账户名"
+                            placeholder="例如：GitHub / 公司邮箱 / 生产数据库"
+                          />
+                        </Field>
+
+                        <Field label="标签">
+                          <ClearableInput
+                            value={draft.tagsText}
+                            onChange={(event) => updateDraft('tagsText', event.currentTarget.value)}
+                            onClear={() => updateDraft('tagsText', '')}
+                            placeholder="例如：工作, 支付, 重要"
+                          />
+                        </Field>
+
+                        <Field label="密钥内容" full>
+                          <div className="secret-field">
+                            <input
+                              className="secret-input"
+                              type={isSecretVisible ? 'text' : 'password'}
+                              value={draft.content}
+                              onChange={(event) => updateDraft('content', event.currentTarget.value)}
+                              placeholder="输入密码、Token、API Key 或其他密钥内容"
+                              autoComplete="new-password"
+                            />
+                            <div className="secret-actions">
+                              {
+                                draft.content && (<button
+                                  type="button"
+                                  className="ghost-button secret-action-button clear-action-button"
+                                  onClick={() => updateDraft('content', '')}
+                                  aria-label="清空密钥"
+                                  title="清空密钥"
+                                >
+                                  ×
+                                </button>)
+                              }
+                              <button
+                                type="button"
+                                className="ghost-button secret-action-button icon-action-button"
+                                onClick={() => setIsSecretVisible((visible) => !visible)}
+                                aria-label={isSecretVisible ? '隐藏密钥' : '显示密钥'}
+                                title={isSecretVisible ? '隐藏密钥' : '显示密钥'}
+                              >
+                                <img src={isSecretVisible ? 'assets/png/eye-crossed.png' : 'assets/png/eye.png'} alt="" aria-hidden="true" />
+                                {isSecretVisible ? '隐藏' : '查看'}
+                              </button>
+                              <button
+                                type="button"
+                                className="ghost-button secret-action-button icon-action-button"
+                                onClick={() => void handleCopySecret()}
+                                aria-label="复制密钥"
+                                title="复制密钥"
+                              >
+                                <img src="assets/png/copy.png" alt="" aria-hidden="true" />
+                                复制
+                              </button>
+                            </div>
+                          </div>
+                        </Field>
+
+                        <Field label="使用网址" full>
+                          <div className="url-row">
+                            <select
+                              value={draft.urlProtocol}
+                              onChange={(event) => updateDraft('urlProtocol', event.currentTarget.value as UrlProtocol)}
+                            >
+                              <option value="https://">https://</option>
+                              <option value="http://">http://</option>
+                            </select>
+                            <CopyableInput
+                              value={draft.urlAddress}
+                              onChange={(event) => syncUrlInput(event.currentTarget.value)}
+                              onCopy={() => void handleCopyField(buildUrl(draft.urlProtocol, draft.urlAddress), '网址')}
+                              onClear={() => updateDraft('urlAddress', '')}
+                              copyLabel="网址"
+                              placeholder="example.com/login"
+                            />
+                          </div>
+                        </Field>
+
+                        <Field label="说明" full>
+                          <ClearableTextarea
+                            className="description-textarea"
+                            value={draft.description}
+                            onChange={(event) => updateDraft('description', event.currentTarget.value)}
+                            onClear={() => updateDraft('description', '')}
+                            rows={4}
+                            placeholder="记录用途、注意事项、对应环境、轮换说明"
+                          />
+                        </Field>
+                      </div>
+                    </section>
+
+                    <aside className="editor-side-stack">
+                      <section className="generator-panel">
+                        <div className="generator-head">
+                          <div>
+                            {/* <p className="eyebrow">Random Generator</p> */}
+                            <h3>随机密钥生成</h3>
+                          </div>
+                          <div className="generator-actions">
+                            <button
+                              type="button"
+                              className="ghost-button"
+                              disabled={isBusy}
+                              onClick={() => void handleBatchGenerateAndSave()}
+                            >
+                              批量
+                            </button>
+                            <button
+                              type="button"
+                              className="ghost-button"
+                              disabled={isBusy}
+                              onClick={() => void handleViewVault()}
+                            >
+                              查看
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="generator-grid">
+                          <Field label="最小长度">
+                            <input
+                              type="number"
+                              min={4}
+                              max={128}
+                              value={generatorOptions.minLength}
+                              onChange={(event) => updateGeneratorOption('minLength', Number(event.currentTarget.value) || 4)}
+                            />
+                          </Field>
+
+                          <Field label="最大长度">
+                            <input
+                              type="number"
+                              min={4}
+                              max={128}
+                              value={generatorOptions.maxLength}
+                              onChange={(event) => updateGeneratorOption('maxLength', Number(event.currentTarget.value) || 4)}
+                            />
+                          </Field>
+                        </div>
+
+                        <div className="generator-rule-grid">
+                          <label className="generator-rule">
+                            <input
+                              type="checkbox"
+                              checked={generatorOptions.uppercase}
+                              onChange={(event) => updateGeneratorOption('uppercase', event.currentTarget.checked)}
+                            />
+                            <span>必含大写字母</span>
+                          </label>
+                          <label className="generator-rule">
+                            <input
+                              type="checkbox"
+                              checked={generatorOptions.lowercase}
+                              onChange={(event) => updateGeneratorOption('lowercase', event.currentTarget.checked)}
+                            />
+                            <span>必含小写字母</span>
+                          </label>
+                          <label className="generator-rule">
+                            <input
+                              type="checkbox"
+                              checked={generatorOptions.numbers}
+                              onChange={(event) => updateGeneratorOption('numbers', event.currentTarget.checked)}
+                            />
+                            <span>必含数字</span>
+                          </label>
+                          <label className="generator-rule">
+                            <input
+                              type="checkbox"
+                              checked={generatorOptions.symbols}
+                              onChange={(event) => updateGeneratorOption('symbols', event.currentTarget.checked)}
+                            />
+                            <span>必含特殊符号</span>
+                          </label>
+                        </div>
+
+                        <button type="button" style={{ width: '100%' }} className="primary-button" disabled={isBusy} onClick={handleGeneratePassword}>
+                          生成
+                        </button>
+                      </section>
+
+                    </aside>
+                  </div>
+                </div>
+
+                <div className="action-row record-actions">
+                  <button
+                    type="button"
+                    className="ghost-button danger"
+                    disabled={!selectedRecordId}
+                    onClick={() => void handleDeleteRecord()}
+                  >
+                    删除当前
+                  </button>
+                  <button type="button" className="ghost-button" onClick={handleNewRecord}>
+                    清空新建
+                  </button>
+                  <button type="button" className="primary-button" disabled={isBusy} onClick={() => void handleSaveRecord()}>
+                    保存记录
+                  </button>
+                </div>
+              </main>
+
+              {isAssistantOpen && (
+                <section className="assistant-panel panel">
+                  <div className="panel-head assistant-head">
+                    <div>
+                      {/* <p className="eyebrow">Embedded MCP Assistant</p> */}
+                      <h2>密码助手</h2>
+                    </div>
+                    <div className="assistant-head-actions">
+                      <div className="meta-pair">
+                        <span>
+                          {settings?.assistant.preferredProvider === 'auto'
+                            ? '自动路由'
+                            : settings?.assistant.preferredProvider === 'cloud'
+                              ? '云端模型'
+                              : 'Ollama'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="assistant-collapse-button"
+                        onClick={() => setIsAssistantOpen(false)}
+                        aria-label="收起 AI 助手"
+                        title="收起 AI 助手"
+                      >
+                        收起
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="assistant-tabs" role="tablist" aria-label="助手视图">
+                    <button
+                      type="button"
+                      role="tab"
+                      className={assistantView === 'chat' ? 'assistant-tab active' : 'assistant-tab'}
+                      aria-selected={assistantView === 'chat'}
+                      onClick={() => setAssistantView('chat')}
+                    >
+                      当前聊天
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      className={assistantView === 'history' ? 'assistant-tab active' : 'assistant-tab'}
+                      aria-selected={assistantView === 'history'}
+                      onClick={() => setAssistantView('history')}
+                    >
+                      会话历史
+                      <span className="tab-count">{assistantSessions.length}</span>
+                    </button>
+                  </div>
+
+                  {assistantView === 'history' && <section className="assistant-session-card">
+                    <div className="assistant-session-head">
+                      <div>
+                        <p className="eyebrow">Conversation History</p>
+                        <h3>会话记录</h3>
+                      </div>
+                      <button type="button" className="ghost-button" onClick={handleNewAssistantSession} disabled={isBusy}>
+                        新会话
+                      </button>
+                    </div>
+                    <div className="session-list">
+                      {assistantSessions.map((session) => (
+                        <div key={session.id} className={session.id === currentAssistantSessionId ? 'session-item active' : 'session-item'}>
+                          <button type="button" className="session-select-button" onClick={() => handleSelectAssistantSession(session)} disabled={isBusy}>
+                            <strong>{session.title}</strong>
+                            <span>{formatTime(session.updatedAt)}</span>
+                          </button>
                           <button
                             type="button"
-                            key={`${message.id}-${index}`}
-                            className="action-chip"
-                            onClick={() => applyAssistantAction(action)}
+                            className="legacy-pin-action"
+                            onClick={() => void handleToggleSessionPinned(session)}
+                            aria-label={session.isPinned ? '取消置顶会话' : '置顶会话'}
+                            title={session.isPinned ? '取消置顶' : '置顶'}
                           >
-                            {action.label}
+                            {session.isPinned ? '★ 已置顶' : '☆ 置顶'}
                           </button>
-                        ))}
-                      </div>
-                    )}
-                    {message.toolTrace && message.toolTrace.length > 0 && (
-                      <div className="trace-list">
-                        {message.toolTrace.map((trace, index) => (
-                          <div key={`${trace.tool}-${index}`} className="trace-item">
-                            <strong>{trace.tool}</strong>
-                            <span>{trace.summary}</span>
+                          <div className="item-actions-wrap">
+                            <button
+                              type="button"
+                              className="ghost-button more-button"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setOpenActionMenuKey((current) => current === `session:${session.id}` ? null : `session:${session.id}`);
+                              }}
+                              aria-label="打开会话操作菜单"
+                              aria-expanded={openActionMenuKey === `session:${session.id}`}
+                              title="更多操作"
+                            >
+                              …
+                            </button>
+                            {openActionMenuKey === `session:${session.id}` && (
+                              <div className="item-action-menu" role="menu" onClick={(event) => event.stopPropagation()}>
+                                <button type="button" role="menuitem" onClick={() => void handleToggleSessionPinned(session)}>
+                                  {session.isPinned ? '取消置顶' : '置顶'}
+                                </button>
+                                <button type="button" role="menuitem" onClick={() => handleOpenRenameDialog('session', session.id, session.title)}>
+                                  重命名
+                                </button>
+                                <button type="button" role="menuitem" className="danger" onClick={() => void handleDeleteSession(session)}>
+                                  删除
+                                </button>
+                              </div>
+                            )}
                           </div>
+                        </div>
+                      ))}
+                      {assistantSessions.length === 0 && <span className="session-empty">发送第一条消息后，会话会自动记录在这里。</span>}
+                    </div>
+                  </section>}
+
+                  {assistantView === 'chat' && (
+                    <div className="assistant-chat-view">
+                      <div className="chat-scroll">
+                        {chatMessages.map((message) => (
+                          <article
+                            key={message.id}
+                            className={`${message.role === 'user' ? 'chat-bubble user-bubble' : 'chat-bubble assistant-bubble'}${message.id === streamingMessageId ? ' streaming-bubble' : ''}`}
+                          >
+                            <div className="bubble-head">
+                              <strong>{message.role === 'user' ? '你' : '助手'}</strong>
+                              {message.model && <span>{message.model}</span>}
+                            </div>
+                            <MarkdownContent content={message.content || '正在思考…'} />
+                            {message.actions && message.actions.length > 0 && (
+                              <div className="action-chip-row">
+                                {message.actions.map((action, index) => (
+                                  <button
+                                    type="button"
+                                    key={`${message.id}-${index}`}
+                                    className="action-chip"
+                                    onClick={() => applyAssistantAction(action)}
+                                  >
+                                    {action.label}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                            {message.toolTrace && message.toolTrace.length > 0 && (
+                              <div className="trace-list">
+                                {message.toolTrace.map((trace, index) => (
+                                  <div key={`${trace.tool}-${index}`} className="trace-item">
+                                    <strong>{trace.tool}</strong>
+                                    <span>{trace.summary}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </article>
                         ))}
                       </div>
-                    )}
-                  </article>
-                ))}
-              </div>
 
-              <div className="chat-compose">
-                <ClearableTextarea
-                  rows={2}
-                  value={chatInput}
-                  onChange={(event) => setChatInput(event.currentTarget.value)}
-                  onClear={() => setChatInput('')}
-                  onKeyDown={handleChatKeyDown}
-                  placeholder="例如：帮我找出支付相关的密钥，并打开最可能要改的那一条"
-                />
-                <button type="button" className="primary-button" disabled={isBusy} onClick={() => void handleAssistantSend()}>
-                  发送给助手
-                </button>
-              </div>
-              </div>
+                      <div className="chat-compose">
+                        <ClearableTextarea
+                          rows={2}
+                          value={chatInput}
+                          onChange={(event) => setChatInput(event.currentTarget.value)}
+                          onClear={() => setChatInput('')}
+                          onKeyDown={handleChatKeyDown}
+                          placeholder="例如：帮我找出支付相关的密钥，并打开最可能要改的那一条"
+                        />
+                        <button type="button" className="primary-button" disabled={isBusy} onClick={() => void handleAssistantSend()}>
+                          发送给助手
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </section>
               )}
-            </section>
-          )}
+            </div>
           </div>
         </div>
-      </div>
       </div>
 
       {!showVaultManager && !isAssistantOpen && (
@@ -1904,17 +1904,17 @@ function App() {
                       autoComplete="off"
                     />
                     <div className="secret-actions">
-                     {
-                      transferPassword && ( <button
-                        type="button"
-                        className="ghost-button secret-action-button clear-action-button"
-                        onClick={() => setTransferPassword('')}
-                        aria-label="清空备份密码"
-                        title="清空备份密码"
-                      >
-                        ×
-                      </button>)
-                     }
+                      {
+                        transferPassword && (<button
+                          type="button"
+                          className="ghost-button secret-action-button clear-action-button"
+                          onClick={() => setTransferPassword('')}
+                          aria-label="清空备份密码"
+                          title="清空备份密码"
+                        >
+                          ×
+                        </button>)
+                      }
                       <button
                         type="button"
                         className="ghost-button secret-action-button icon-action-button"
@@ -1949,44 +1949,44 @@ function App() {
                     <option value="pbkdf2-sha512-high" disabled={!supportedVaultKeyDerivations.includes('pbkdf2-sha512-high')}>PBKDF2-SHA512（高强度）</option>
                   </select>
                 </Field>
-                <details className="vault-export-selector">
-                  <summary className="vault-export-summary">
-                    <span>导出密码库</span>
-                    <span className="vault-export-count">已选 {vaults.filter((vault) => exportVaultIds.includes(vault.id)).length}/{vaults.length}</span>
-                  </summary>
-                  <span>导出密码库</span>
-                  <div className="vault-export-menu">
-                    <div className="vault-export-menu-actions">
-                      <button type="button" className="ghost-button" onClick={selectAllExportVaults}>全选</button>
-                      <button type="button" className="ghost-button" onClick={clearExportVaults}>清空</button>
-                    </div>
-                    <div className="vault-export-options">
-                    {vaults.map((vault) => (
-                      <label key={vault.id} className="toggle-line vault-export-option">
-                        <input
-                          type="checkbox"
-                          checked={exportVaultIds.includes(vault.id)}
-                          onChange={() => toggleExportVault(vault.id)}
-                        />
-                        <span>{vault.icon.startsWith('data:') ? '🖼️' : vault.icon} {vault.name}</span>
-                      </label>
-                    ))}
-                    </div>
-                  </div>
-                </details>
-                <div className="settings-button-row">
-                  <button type="button" className="primary-button" onClick={() => void handleExportVault()}>
-                    导出加密库
+                <div className="settings-button-row export-actions">
+                  <button type="button" className="ghost-button" onClick={() => void handleBatchImport()}>
+                    批量新增密钥
                   </button>
                   <button type="button" className="ghost-button" onClick={() => void handleImportVault()}>
                     导入加密库
                   </button>
-                  <button type="button" className="ghost-button" onClick={() => void handleBatchImport()}>
-                    批量新增密钥
+
+                  <details className="vault-export-selector">
+                    <summary className="vault-export-summary">
+                      <span>导出密码库</span>
+                      <span className="vault-export-count">已选 {vaults.filter((vault) => exportVaultIds.includes(vault.id)).length}/{vaults.length}</span>
+                    </summary>
+                    <span>导出密码库</span>
+                    <div className="vault-export-menu">
+                      <div className="vault-export-menu-actions">
+                        <button type="button" className="ghost-button" onClick={selectAllExportVaults}>全选</button>
+                        <button type="button" className="ghost-button" onClick={clearExportVaults}>清空</button>
+                      </div>
+                      <div className="vault-export-options">
+                        {vaults.map((vault) => (
+                          <label key={vault.id} className="toggle-line vault-export-option">
+                            <input
+                              type="checkbox"
+                              checked={exportVaultIds.includes(vault.id)}
+                              onChange={() => toggleExportVault(vault.id)}
+                            />
+                            <span>{vault.icon.startsWith('data:') ? '🖼️' : vault.icon} {vault.name}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  </details>
+                  <button type="button" className="primary-button" onClick={() => void handleExportVault()}>
+                    导出加密库
                   </button>
                 </div>
               </div>
-              {/* <code className="format-hint">PWD-NOTE-BATCH/1 · account: GitHub · content: token · tags: work,cloud · ---</code> */}
             </section>
 
             <section className="settings-column settings-wide auto-backup-section">
@@ -2044,12 +2044,12 @@ function App() {
                     setSettingsDraft((current) =>
                       current
                         ? {
-                            ...current,
-                            assistant: {
-                              ...current.assistant,
-                              preferredProvider,
-                            },
-                          }
+                          ...current,
+                          assistant: {
+                            ...current.assistant,
+                            preferredProvider,
+                          },
+                        }
                         : current,
                     );
                   }}
@@ -2071,12 +2071,12 @@ function App() {
                     setSettingsDraft((current) =>
                       current
                         ? {
-                            ...current,
-                            assistant: {
-                              ...current.assistant,
-                              systemPrompt,
-                            },
-                          }
+                          ...current,
+                          assistant: {
+                            ...current.assistant,
+                            systemPrompt,
+                          },
+                        }
                         : current,
                     );
                   }}
@@ -2095,12 +2095,12 @@ function App() {
                     setSettingsDraft((current) =>
                       current
                         ? {
-                            ...current,
-                            assistant: {
-                              ...current.assistant,
-                              maxToolRounds,
-                            },
-                          }
+                          ...current,
+                          assistant: {
+                            ...current.assistant,
+                            maxToolRounds,
+                          },
+                        }
                         : current,
                     );
                   }}
@@ -2124,15 +2124,15 @@ function App() {
                       setSettingsDraft((current) =>
                         current
                           ? {
-                              ...current,
-                              assistant: {
-                                ...current.assistant,
-                                cloud: {
-                                  ...current.assistant.cloud,
-                                  baseUrl,
-                                },
+                            ...current,
+                            assistant: {
+                              ...current.assistant,
+                              cloud: {
+                                ...current.assistant.cloud,
+                                baseUrl,
                               },
-                            }
+                            },
+                          }
                           : current,
                       );
                     }}
@@ -2148,15 +2148,15 @@ function App() {
                       setSettingsDraft((current) =>
                         current
                           ? {
-                              ...current,
-                              assistant: {
-                                ...current.assistant,
-                                cloud: {
-                                  ...current.assistant.cloud,
-                                  model,
-                                },
+                            ...current,
+                            assistant: {
+                              ...current.assistant,
+                              cloud: {
+                                ...current.assistant.cloud,
+                                model,
                               },
-                            }
+                            },
+                          }
                           : current,
                       );
                     }}
@@ -2173,15 +2173,15 @@ function App() {
                       setSettingsDraft((current) =>
                         current
                           ? {
-                              ...current,
-                              assistant: {
-                                ...current.assistant,
-                                cloud: {
-                                  ...current.assistant.cloud,
-                                  apiKey,
-                                },
+                            ...current,
+                            assistant: {
+                              ...current.assistant,
+                              cloud: {
+                                ...current.assistant.cloud,
+                                apiKey,
                               },
-                            }
+                            },
+                          }
                           : current,
                       );
                     }}
@@ -2201,15 +2201,15 @@ function App() {
                       setSettingsDraft((current) =>
                         current
                           ? {
-                              ...current,
-                              assistant: {
-                                ...current.assistant,
-                                ollama: {
-                                  ...current.assistant.ollama,
-                                  baseUrl,
-                                },
+                            ...current,
+                            assistant: {
+                              ...current.assistant,
+                              ollama: {
+                                ...current.assistant.ollama,
+                                baseUrl,
                               },
-                            }
+                            },
+                          }
                           : current,
                       );
                     }}
@@ -2225,15 +2225,15 @@ function App() {
                       setSettingsDraft((current) =>
                         current
                           ? {
-                              ...current,
-                              assistant: {
-                                ...current.assistant,
-                                ollama: {
-                                  ...current.assistant.ollama,
-                                  model,
-                                },
+                            ...current,
+                            assistant: {
+                              ...current.assistant,
+                              ollama: {
+                                ...current.assistant.ollama,
+                                model,
                               },
-                            }
+                            },
+                          }
                           : current,
                       );
                     }}
@@ -2249,15 +2249,15 @@ function App() {
                       setSettingsDraft((current) =>
                         current
                           ? {
-                              ...current,
-                              assistant: {
-                                ...current.assistant,
-                                ollama: {
-                                  ...current.assistant.ollama,
-                                  keepAlive,
-                                },
+                            ...current,
+                            assistant: {
+                              ...current.assistant,
+                              ollama: {
+                                ...current.assistant.ollama,
+                                keepAlive,
                               },
-                            }
+                            },
+                          }
                           : current,
                       );
                     }}

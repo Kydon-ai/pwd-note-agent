@@ -325,6 +325,9 @@ button:disabled { cursor: not-allowed; opacity: 0.5; transform: none !important;
 .settings-section-head p { margin: 4px 0 0; color: var(--gray); font-size: 0.85rem; }
 .settings-action-grid { display: grid; grid-template-columns: minmax(180px, 0.8fr) minmax(180px, 0.8fr) minmax(360px, 1.6fr); align-items: end; gap: 12px; }
 .settings-button-row { justify-content: flex-end; }
+.settings-button-row.export-actions { flex-wrap: nowrap; align-items: center; }
+.settings-button-row.export-actions > button { flex: 0 0 auto; white-space: nowrap; }
+.settings-button-row.export-actions > .vault-export-selector { flex: 0 1 auto; }
 .directory-picker-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .settings-help { margin: 0; color: var(--gray); font-size: 0.8rem; line-height: 1.5; }
 .settings-help code { color: var(--blue); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
