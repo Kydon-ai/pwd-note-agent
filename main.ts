@@ -93,6 +93,18 @@ function createWindow(): void {
     },
   });
 
+  /** 绑定开发者工具快捷键，保留 F12 和 Ctrl+Shift+I 方便调试。 */
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    const isToggleDevTools = input.type === 'keyDown'
+      && (input.key === 'F12' || (input.control && input.shift && input.key.toUpperCase() === 'I'));
+    if (!isToggleDevTools) {
+      return;
+    }
+
+    event.preventDefault();
+    mainWindow?.webContents.toggleDevTools();
+  });
+
   mainWindow.loadFile('index.html');
   registerIPC();
   restartAutomaticBackupTimer();

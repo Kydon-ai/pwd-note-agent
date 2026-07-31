@@ -1,6 +1,6 @@
 {
   "name": "pwd-note",
-  "version": "1.6.16",
+  "version": "1.6.17",
   "description": "Pwd Note密码记事本",
   "main": "main.js",
   "scripts": {
