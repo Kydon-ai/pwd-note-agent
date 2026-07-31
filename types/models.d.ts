@@ -76,11 +76,30 @@ export interface PasswordVault {
   isDefault: boolean;
 }
 
-export interface VaultTransferOptions {
+export interface VaultExportOptions {
   password: string;
   algorithm: VaultEncryptionAlgorithm;
   keyDerivation: VaultKeyDerivation;
   vaultIds: string[];
+}
+
+export type VaultImportConflictStrategy = 'skip' | 'overwrite' | 'duplicate';
+
+export interface VaultImportOptions {
+  password: string;
+  conflictStrategy: VaultImportConflictStrategy;
+}
+
+export interface VaultImportResult {
+  vaultsCreated: number;
+  vaultsOverwritten: number;
+  vaultsSkipped: number;
+  recordsImported: number;
+  recordsOverwritten: number;
+  recordsSkipped: number;
+  sessionsImported: number;
+  sessionsOverwritten: number;
+  sessionsSkipped: number;
 }
 
 export interface VaultExportData {
@@ -122,6 +141,21 @@ export interface AutoBackupSettings {
   enabled: boolean;
   directory: string;
   intervalMinutes: number;
+  retentionCount: number;
+  passwordConfigured: boolean;
+}
+
+export interface AutoBackupFile {
+  name: string;
+  path: string;
+  createdAt: string;
+  size: number;
+}
+
+export interface AutoBackupRestoreResult {
+  vaultsRestored: number;
+  recordsRestored: number;
+  sessionsRestored: number;
 }
 
 export interface AppSettings {

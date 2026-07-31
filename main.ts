@@ -13,7 +13,9 @@ import type {
   PasswordRecord,
   StoredAppState,
   StoredPasswordRecord,
-  VaultTransferOptions,
+  AutoBackupFile,
+  VaultExportOptions,
+  VaultImportOptions,
   VaultQuery,
   PasswordVault,
 } from './types/models';
@@ -25,7 +27,7 @@ const assistantService = new AssistantService(vaultService);
 let mainWindow: BrowserWindow | null = null;
 let currentDataList: PasswordRecord[] = [];
 const APP_ICON_PATH = path.join(__dirname, 'assets', 'icon', 'pwd_note.ico');
-const AUTOMATIC_BACKUP_FILENAME = 'pwd_note_auto_backup.pwdbackup';
+const AUTOMATIC_BACKUP_PREFIX = 'pwd_note_auto_backup_';
 let automaticBackupTimer: NodeJS.Timeout | null = null;
 let automaticBackupRunning = false;
 
@@ -52,7 +54,7 @@ async function runAutomaticBackup(): Promise<boolean> {
     return false;
   }
 
-  const { enabled, directory } = vaultService.getSettings().autoBackup;
+  const { enabled, directory, retentionCount } = vaultService.getSettings().autoBackup;
   if (!enabled || !directory || !path.isAbsolute(directory)) {
     return false;
   }
@@ -60,11 +62,18 @@ async function runAutomaticBackup(): Promise<boolean> {
   automaticBackupRunning = true;
   try {
     await fs.mkdir(directory, { recursive: true });
-    const filePath = path.join(directory, AUTOMATIC_BACKUP_FILENAME);
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const filePath = path.join(directory, `${AUTOMATIC_BACKUP_PREFIX}${timestamp}.pwdbackup`);
     const temporaryPath = `${filePath}.tmp`;
-    await fs.writeFile(temporaryPath, vaultService.createAutomaticBackup(), 'utf8');
-    await fs.rm(filePath, { force: true });
+    await fs.writeFile(temporaryPath, await vaultService.createAutomaticBackup(), 'utf8');
     await fs.rename(temporaryPath, filePath);
+    const entries = await fs.readdir(directory, { withFileTypes: true });
+    const backups = entries
+      .filter((entry) => entry.isFile() && entry.name.startsWith(AUTOMATIC_BACKUP_PREFIX) && entry.name.endsWith('.pwdbackup'))
+      .map((entry) => entry.name)
+      .sort()
+      .reverse();
+    await Promise.all(backups.slice(retentionCount).map((name) => fs.rm(path.join(directory, name), { force: true })));
     logEvent(`automatic backup completed: ${filePath}`);
     return true;
   } catch (error) {
@@ -72,6 +81,33 @@ async function runAutomaticBackup(): Promise<boolean> {
     return false;
   } finally {
     automaticBackupRunning = false;
+  }
+}
+
+/** 列出自动备份目录中的可恢复快照，按创建时间倒序排列。 */
+async function listAutomaticBackups(directory: string): Promise<AutoBackupFile[]> {
+  if (!directory || !path.isAbsolute(directory)) {
+    return [];
+  }
+
+  try {
+    const entries = await fs.readdir(directory, { withFileTypes: true });
+    const files = await Promise.all(entries
+      .filter((entry) => entry.isFile() && entry.name.startsWith(AUTOMATIC_BACKUP_PREFIX) && entry.name.endsWith('.pwdbackup'))
+      .map(async (entry) => {
+        const filePath = path.join(directory, entry.name);
+        const stats = await fs.stat(filePath);
+        return {
+          name: entry.name,
+          path: filePath,
+          createdAt: stats.birthtime.toISOString(),
+          size: stats.size,
+        } satisfies AutoBackupFile;
+      }));
+    return files.sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt));
+  } catch (error) {
+    logEvent('list automatic backups failed', error);
+    return [];
   }
 }
 
@@ -313,11 +349,18 @@ function registerIPC(): void {
 
     return canceled || filePaths.length === 0 ? null : filePaths[0];
   });
+  ipcMain.handle('set-auto-backup-password', (_event, password: string) => vaultService.setAutoBackupPassword(password));
+  ipcMain.handle('list-auto-backups', (_event, directory?: string) => listAutomaticBackups(directory ?? vaultService.getSettings().autoBackup.directory));
+  ipcMain.handle('restore-auto-backup', async (_event, filePath: string, password: string) => {
+    const result = await vaultService.restoreAutomaticBackup(await fs.readFile(filePath, 'utf8'), password);
+    logEvent(`automatic backup restored: ${filePath}`);
+    return result;
+  });
   ipcMain.handle('list-vault-records', (_event, query?: VaultQuery) => vaultService.listRecordSummaries(query));
   ipcMain.handle('get-vault-record', (_event, id: string) => vaultService.getRecordById(id));
   ipcMain.handle('save-vault-record', (_event, record: PasswordRecord, vaultId?: string) => {
     const targetVaultId = typeof vaultId === 'string' && vaultId.trim() ? vaultId : record.vaultId;
-    console.info('[Pwd-Note] 写入密钥记录', { recordId: record.id, vaultId: targetVaultId ?? 'default' });
+    console.info('[Pwd-Note] write into pwd record', { recordId: record.id, vaultId: targetVaultId ?? 'default' });
     return vaultService.saveRecord({ ...record, vaultId: targetVaultId });
   });
   ipcMain.handle('delete-vault-record-by-id', (_event, id: string) => vaultService.deleteRecordById(id));
@@ -330,7 +373,7 @@ function registerIPC(): void {
   ipcMain.handle('save-vault', (_event, vault: PasswordVault) => vaultService.saveVault(vault));
   ipcMain.handle('delete-vault', (_event, id: string) => vaultService.deleteVault(id));
 
-  ipcMain.handle('export-vault', async (_event, options: VaultTransferOptions) => {
+  ipcMain.handle('export-vault', async (_event, options: VaultExportOptions) => {
     try {
       const { filePath, canceled } = await dialog.showSaveDialog({
         title: '导出加密密码库',
@@ -354,7 +397,7 @@ function registerIPC(): void {
     }
   });
 
-  ipcMain.handle('import-vault', async (_event, options: VaultTransferOptions) => {
+  ipcMain.handle('import-vault', async (_event, options: VaultImportOptions) => {
     try {
       const { filePaths, canceled } = await dialog.showOpenDialog({
         title: '导入加密密码库',
@@ -362,16 +405,16 @@ function registerIPC(): void {
         properties: ['openFile'],
       });
       if (canceled || filePaths.length === 0) {
-        return false;
+        return null;
       }
 
       const imported = await vaultService.decryptEncryptedExport(await fs.readFile(filePaths[0], 'utf8'), options.password);
-      const merged = vaultService.mergeDecryptedExport(imported);
-      logEvent(`encrypted import completed: ${merged} records`);
-      return true;
+      const result = vaultService.importEncryptedSnapshot(imported, options.conflictStrategy);
+      logEvent(`encrypted import completed: ${result.recordsImported} imported, ${result.recordsOverwritten} overwritten, ${result.recordsSkipped} skipped`);
+      return result;
     } catch (error) {
       logEvent('encrypted import failed', error);
-      return false;
+      throw error;
     }
   });
 

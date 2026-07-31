@@ -34,6 +34,8 @@ const DEFAULT_APP_SETTINGS = {
         enabled: false,
         directory: '',
         intervalMinutes: 60,
+        retentionCount: 7,
+        passwordConfigured: false,
     },
 };
 class VaultService {
@@ -122,7 +124,9 @@ class VaultService {
     /** 读取并规范化应用配置，同时按会话密钥解密 API Key。 */
     getSettings() {
         const raw = this.store.get('appSettings');
-        return normalizeAppSettings(raw, this.sessionKey);
+        const settings = normalizeAppSettings(raw, this.sessionKey);
+        settings.autoBackup.passwordConfigured = this.hasAutoBackupPassword();
+        return settings;
     }
     /** 保存配置并将云端 API Key 以本地会话密钥加密落盘。 */
     saveSettings(next) {
@@ -312,6 +316,32 @@ class VaultService {
         this.store.set('assistantSessions', sessions.sort(compareAssistantSessions).slice(0, 50));
         return normalized;
     }
+    /** 保存自动备份密码的系统保护副本，不把密码明文写入应用配置。 */
+    setAutoBackupPassword(password) {
+        if (!password.trim()) {
+            throw new Error('自动备份密码不能为空');
+        }
+        if (!electron_1.safeStorage.isEncryptionAvailable()) {
+            throw new Error('当前系统不支持安全存储，无法配置自动备份密码');
+        }
+        this.store.set('autoBackupPasswordEncrypted', electron_1.safeStorage.encryptString(password).toString('base64'));
+        return true;
+    }
+    /** 判断当前设备是否已经配置自动备份密码。 */
+    hasAutoBackupPassword() {
+        return typeof this.store.get('autoBackupPasswordEncrypted') === 'string';
+    }
+    /** 读取系统保护的自动备份密码，仅供主进程创建自动备份使用。 */
+    getAutoBackupPassword() {
+        const encrypted = this.store.get('autoBackupPasswordEncrypted');
+        if (typeof encrypted !== 'string' || !encrypted) {
+            throw new Error('尚未配置自动备份密码');
+        }
+        if (!electron_1.safeStorage.isEncryptionAvailable()) {
+            throw new Error('当前系统不支持安全存储，无法读取自动备份密码');
+        }
+        return electron_1.safeStorage.decryptString(Buffer.from(encrypted, 'base64'));
+    }
     /** 杩斿洖褰撳墠 Electron 杩愯鏃跺疄闄呮敮鎸佺殑澶囦唤鍔犲瘑绠楁硶銆?*/
     getSupportedVaultAlgorithms() {
         const supported = ['aes-256-gcm'];
@@ -372,14 +402,16 @@ class VaultService {
             throw new Error('当前 Electron 运行环境不支持所选加密方式');
         }
         const availableVaultIds = new Set(this.readVaults().map((vault) => vault.id));
-        const selectedVaultSet = new Set(vaultIds.filter((id) => availableVaultIds.has(id)));
-        const exportAllVaults = selectedVaultSet.size === 0;
-        const records = this.getDecryptedRecords().filter((record) => exportAllVaults || selectedVaultSet.has(record.vaultId ?? DEFAULT_VAULT_ID));
+        const selectedVaultSet = new Set(vaultIds);
+        if (selectedVaultSet.size === 0 || Array.from(selectedVaultSet).some((id) => !availableVaultIds.has(id))) {
+            throw new Error('请选择有效的密码库后再导出');
+        }
+        const records = this.getDecryptedRecords().filter((record) => selectedVaultSet.has(record.vaultId ?? DEFAULT_VAULT_ID));
         if (records.some((record) => record.secretStatus === 'unavailable')) {
             throw new Error('当前密码库包含无法解密的记录，请先修复后再导出');
         }
-        const vaults = this.readVaults().filter((vault) => exportAllVaults || selectedVaultSet.has(vault.id));
-        const assistantSessions = this.getAssistantSessions().filter((session) => exportAllVaults || selectedVaultSet.has(session.vaultId ?? DEFAULT_VAULT_ID));
+        const vaults = this.readVaults().filter((vault) => selectedVaultSet.has(vault.id));
+        const assistantSessions = this.getAssistantSessions().filter((session) => selectedVaultSet.has(session.vaultId ?? DEFAULT_VAULT_ID));
         const salt = node_crypto_1.default.randomBytes(16);
         const key = await deriveKey(password, salt.toString('hex'), keyDerivation);
         const plaintext = Buffer.from(JSON.stringify({
@@ -402,19 +434,71 @@ class VaultService {
         }, null, 2);
     }
     /** 鍒涘缓瀹氭椂鑷姩瀵煎嚭鐢ㄧ殑鏈湴鍔犲瘑瀛樺偍蹇収锛屽瘑閽ュ唴瀹逛繚鎸佸湪瀛樺偍灞傚姞瀵嗙姸鎬併€?*/
-    createAutomaticBackup() {
+    async createAutomaticBackup() {
         this.ensureReady();
-        return JSON.stringify({
-            format: 'pwd-note-auto-backup',
+        const password = this.getAutoBackupPassword();
+        const records = this.getDecryptedRecords();
+        if (records.some((record) => record.secretStatus === 'unavailable')) {
+            throw new Error('存在无法解密的密钥记录，无法创建自动备份');
+        }
+        const salt = node_crypto_1.default.randomBytes(16);
+        const key = await deriveKey(password, salt.toString('hex'), 'scrypt');
+        const plaintext = Buffer.from(JSON.stringify({
             version: 1,
             exportedAt: new Date().toISOString(),
-            state: {
-                vaults: this.store.get('vaults', []),
-                pwdRecords: this.getStoredRecords(),
-                appSettings: this.store.get('appSettings'),
-                assistantSessions: this.store.get('assistantSessions', []),
-            },
+            vaults: this.readVaults(),
+            records,
+            assistantSessions: this.getAssistantSessions(),
+        }), 'utf8');
+        const encrypted = encryptExportPayload('aes-256-gcm', key, plaintext);
+        return JSON.stringify({
+            format: 'pwd-note-auto-backup',
+            version: 2,
+            algorithm: 'aes-256-gcm',
+            kdf: 'scrypt',
+            salt: salt.toString('hex'),
+            iv: encrypted.iv.toString('hex'),
+            authTag: encrypted.authTag.toString('hex'),
+            ciphertext: encrypted.ciphertext.toString('hex'),
         }, null, 2);
+    }
+    /** 解密自动备份并以快照内容替换当前密码库数据。 */
+    async restoreAutomaticBackup(raw, password) {
+        if (!password.trim()) {
+            throw new Error('恢复密码不能为空');
+        }
+        const payload = JSON.parse(raw);
+        if (payload.format !== 'pwd-note-auto-backup' || payload.version !== 2) {
+            throw new Error('不是受支持的自动备份文件');
+        }
+        const salt = readHexField(payload.salt, 'salt');
+        const iv = readHexField(payload.iv, 'iv');
+        const authTag = readHexField(payload.authTag, 'authTag');
+        const ciphertext = readHexField(payload.ciphertext, 'ciphertext');
+        const key = await deriveKey(password, salt.toString('hex'), 'scrypt');
+        const parsed = JSON.parse(decryptExportPayload('aes-256-gcm', key, iv, authTag, ciphertext).toString('utf8'));
+        const vaults = Array.isArray(parsed.vaults)
+            ? parsed.vaults.map(normalizeVault).filter((vault) => vault !== null)
+            : [];
+        const records = Array.isArray(parsed.records)
+            ? parsed.records.map(normalizeImportedPasswordRecord).filter((record) => record !== null)
+            : [];
+        const sessions = Array.isArray(parsed.assistantSessions)
+            ? parsed.assistantSessions.map(normalizeAssistantSession).filter((session) => session !== null)
+            : [];
+        if (!vaults.some((vault) => vault.id === DEFAULT_VAULT_ID)) {
+            vaults.unshift(createDefaultVault(new Date().toISOString()));
+        }
+        this.store.set('vaults', sortVaults(vaults));
+        this.store.set('pwdRecords', []);
+        this.store.set('assistantSessions', []);
+        records.forEach((record) => this.saveRecord(record));
+        sessions.forEach((session) => this.saveAssistantSession(session));
+        return {
+            vaultsRestored: vaults.length,
+            recordsRestored: records.length,
+            sessionsRestored: sessions.length,
+        };
     }
     /**
      * 解密导入文件并返回其中的已加密记录，调用方负责与当前库合并。
@@ -474,34 +558,94 @@ class VaultService {
         return merged;
     }
     /** 合并加密导入中的密码库、记录和会话，并兼容旧版单库导出文件。 */
-    mergeDecryptedExport(snapshot) {
+    importEncryptedSnapshot(snapshot, strategy = 'duplicate') {
         this.ensureReady();
-        const currentVaultIds = new Set(this.readVaults().map((vault) => vault.id));
+        const existingVaults = new Map(this.readVaults().map((vault) => [vault.id, vault]));
+        const vaultIdMap = new Map();
+        const result = {
+            vaultsCreated: 0,
+            vaultsOverwritten: 0,
+            vaultsSkipped: 0,
+            recordsImported: 0,
+            recordsOverwritten: 0,
+            recordsSkipped: 0,
+            sessionsImported: 0,
+            sessionsOverwritten: 0,
+            sessionsSkipped: 0,
+        };
         snapshot.vaults.forEach((vault) => {
-            if (!currentVaultIds.has(vault.id)) {
+            const existing = existingVaults.get(vault.id);
+            if (!existing) {
                 this.saveVault(vault);
-                currentVaultIds.add(vault.id);
+                existingVaults.set(vault.id, vault);
+                vaultIdMap.set(vault.id, vault.id);
+                result.vaultsCreated += 1;
+                return;
             }
+            if (strategy === 'skip') {
+                vaultIdMap.set(vault.id, null);
+                result.vaultsSkipped += 1;
+                return;
+            }
+            if (strategy === 'overwrite') {
+                this.saveVault({ ...vault, id: existing.id, isDefault: existing.isDefault });
+                vaultIdMap.set(vault.id, existing.id);
+                result.vaultsOverwritten += 1;
+                return;
+            }
+            const duplicateId = node_crypto_1.default.randomUUID();
+            const duplicate = { ...vault, id: duplicateId, isDefault: false };
+            this.saveVault(duplicate);
+            existingVaults.set(duplicateId, duplicate);
+            vaultIdMap.set(vault.id, duplicateId);
+            result.vaultsCreated += 1;
         });
-        let merged = 0;
         snapshot.records.forEach((record) => {
-            const nextRecord = {
-                ...record,
-                vaultId: currentVaultIds.has(record.vaultId ?? '') ? record.vaultId : DEFAULT_VAULT_ID,
-            };
-            const current = this.getRecordById(nextRecord.id);
-            if (!current || Date.parse(nextRecord.updateTime ?? nextRecord.createTime) >= Date.parse(current.updateTime ?? current.createTime)) {
-                this.saveRecord(nextRecord);
-                merged += 1;
+            const targetVaultId = vaultIdMap.get(record.vaultId ?? DEFAULT_VAULT_ID);
+            if (!targetVaultId) {
+                result.recordsSkipped += 1;
+                return;
+            }
+            const current = this.getRecordById(record.id);
+            if (current && strategy === 'skip') {
+                result.recordsSkipped += 1;
+                return;
+            }
+            const nextRecord = current && strategy === 'duplicate'
+                ? { ...record, id: node_crypto_1.default.randomUUID(), vaultId: targetVaultId }
+                : { ...record, vaultId: targetVaultId };
+            this.saveRecord(nextRecord);
+            if (current && strategy === 'overwrite') {
+                result.recordsOverwritten += 1;
+            }
+            else {
+                result.recordsImported += 1;
             }
         });
+        const existingSessions = new Map(this.getAssistantSessions().map((session) => [session.id, session]));
         snapshot.assistantSessions.forEach((session) => {
-            this.saveAssistantSession({
-                ...session,
-                vaultId: currentVaultIds.has(session.vaultId ?? '') ? session.vaultId : DEFAULT_VAULT_ID,
-            });
+            const targetVaultId = vaultIdMap.get(session.vaultId ?? DEFAULT_VAULT_ID);
+            if (!targetVaultId) {
+                result.sessionsSkipped += 1;
+                return;
+            }
+            const current = existingSessions.get(session.id);
+            if (current && strategy === 'skip') {
+                result.sessionsSkipped += 1;
+                return;
+            }
+            const nextSession = current && strategy === 'duplicate'
+                ? { ...session, id: node_crypto_1.default.randomUUID(), vaultId: targetVaultId }
+                : { ...session, vaultId: targetVaultId };
+            this.saveAssistantSession(nextSession);
+            if (current && strategy === 'overwrite') {
+                result.sessionsOverwritten += 1;
+            }
+            else {
+                result.sessionsImported += 1;
+            }
         });
-        return merged;
+        return result;
     }
     /**
      * 解析用户定义的批量文本格式并把有效记录写入密码库。
@@ -925,6 +1069,10 @@ function normalizeAppSettings(raw, sessionKey) {
             intervalMinutes: typeof currentAutoBackup.intervalMinutes === 'number'
                 ? Math.max(1, Math.min(Math.round(currentAutoBackup.intervalMinutes), 10080))
                 : DEFAULT_APP_SETTINGS.autoBackup.intervalMinutes,
+            retentionCount: typeof currentAutoBackup.retentionCount === 'number'
+                ? Math.max(1, Math.min(Math.round(currentAutoBackup.retentionCount), 100))
+                : DEFAULT_APP_SETTINGS.autoBackup.retentionCount,
+            passwordConfigured: Boolean(currentAutoBackup.passwordConfigured),
         },
     };
 }

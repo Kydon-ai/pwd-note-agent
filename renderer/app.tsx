@@ -156,6 +156,11 @@ function App() {
   const [exportVaultIds, setExportVaultIds] = useState<string[]>(['default']);
   const [transferPassword, setTransferPassword] = useState('');
   const [isTransferPasswordVisible, setIsTransferPasswordVisible] = useState(false);
+  const [vaultImportConflictStrategy, setVaultImportConflictStrategy] = useState<VaultImportConflictStrategy>('duplicate');
+  const [autoBackupPassword, setAutoBackupPassword] = useState('');
+  const [isAutoBackupPasswordVisible, setIsAutoBackupPasswordVisible] = useState(false);
+  const [autoBackupFiles, setAutoBackupFiles] = useState<AutoBackupFile[]>([]);
+  const [selectedAutoBackupPath, setSelectedAutoBackupPath] = useState('');
   const [isVaultDirectoryVisible, setIsVaultDirectoryVisible] = useState(true);
   const [assistantSessions, setAssistantSessions] = useState<AssistantSession[]>([]);
   const [currentAssistantSessionId, setCurrentAssistantSessionId] = useState<string | null>(null);
@@ -624,11 +629,20 @@ function App() {
       return;
     }
 
+    if (settingsDraft.autoBackup.enabled && !settingsDraft.autoBackup.passwordConfigured && !autoBackupPassword.trim()) {
+      window.electronAPI.showTip('warn', '启用自动备份前，请先设置备份密码');
+      return;
+    }
+
     setIsBusy(true);
     try {
+      if (autoBackupPassword.trim()) {
+        await window.electronAPI.setAutoBackupPassword(autoBackupPassword.trim());
+      }
       const saved = await window.electronAPI.saveVaultSettings(settingsDraft);
       setSettings(saved);
       setSettingsDraft(saved);
+      setAutoBackupPassword('');
       setShowSettings(false);
       await refreshStatus();
       window.electronAPI.showTip('success', '设置已保存');
@@ -656,9 +670,64 @@ function App() {
       const directory = await window.electronAPI.chooseAutoBackupDirectory();
       if (directory) {
         updateAutoBackupSettings({ directory });
+        const files = await window.electronAPI.listAutoBackups(directory);
+        setAutoBackupFiles(files);
+        setSelectedAutoBackupPath(files[0]?.path ?? '');
       }
     } catch (error) {
       window.electronAPI.showTip('error', error instanceof Error ? error.message : '选择自动导出文件夹失败');
+    }
+  }
+
+  /** 刷新自动备份快照列表，供恢复操作选择。 */
+  async function handleRefreshAutoBackups(): Promise<void> {
+    if (!settingsDraft?.autoBackup.directory) {
+      setAutoBackupFiles([]);
+      setSelectedAutoBackupPath('');
+      return;
+    }
+
+    const files = await window.electronAPI.listAutoBackups(settingsDraft.autoBackup.directory);
+    setAutoBackupFiles(files);
+    setSelectedAutoBackupPath((current) => files.some((file) => file.path === current) ? current : files[0]?.path ?? '');
+  }
+
+  /** 二次确认后用选中的自动备份覆盖当前密码库数据。 */
+  async function handleRestoreAutoBackup(): Promise<void> {
+    if (!selectedAutoBackupPath) {
+      window.electronAPI.showTip('warn', '请先选择要恢复的自动备份');
+      return;
+    }
+    if (!autoBackupPassword.trim()) {
+      window.electronAPI.showTip('warn', '请先输入自动备份密码');
+      return;
+    }
+
+    const confirmed = await requestConfirmation({
+      title: '恢复自动备份',
+      message: '恢复后会替换当前密码库、密钥记录和会话数据，确定继续吗？',
+      detail: '建议先导出当前数据作为额外备份，此操作完成后无法自动撤销。',
+    });
+    if (!confirmed) {
+      return;
+    }
+
+    setIsBusy(true);
+    try {
+      const result = await window.electronAPI.restoreAutoBackup(selectedAutoBackupPath, autoBackupPassword.trim());
+      const nextVaults = await window.electronAPI.listVaults();
+      setVaults(nextVaults);
+      const nextVaultId = nextVaults.some((vault) => vault.id === activeVaultId) ? activeVaultId : nextVaults[0]?.id ?? 'default';
+      activeVaultIdRef.current = nextVaultId;
+      setActiveVaultId(nextVaultId);
+      setSelectedRecordId(null);
+      setAutoBackupPassword('');
+      window.electronAPI.showTip('success', `恢复完成：${result.recordsRestored} 条密钥、${result.sessionsRestored} 条会话`);
+      await handleRefreshAutoBackups();
+    } catch (error) {
+      window.electronAPI.showTip('error', error instanceof Error ? error.message : '恢复自动备份失败');
+    } finally {
+      setIsBusy(false);
     }
   }
 
@@ -1212,12 +1281,12 @@ function App() {
     try {
       const success = await window.electronAPI.importVault({
         password,
-        algorithm: vaultAlgorithm,
-        keyDerivation: vaultKeyDerivation,
-        vaultIds: [],
+        conflictStrategy: vaultImportConflictStrategy,
       });
       if (success) {
         await refreshRecords(deferredSearchInput);
+        window.electronAPI.showTip('success', `导入完成：新增 ${success.recordsImported} 条，覆盖 ${success.recordsOverwritten} 条，跳过 ${success.recordsSkipped} 条`);
+        return;
       }
       window.electronAPI.showTip(success ? 'success' : 'error', success ? '加密密码库已导入' : '导入失败，请检查密码或文件');
     } finally {
@@ -1337,7 +1406,10 @@ function App() {
           <button
             type="button"
             className="rail-button"
-            onClick={() => setShowSettings(true)}
+            onClick={() => {
+              setShowSettings(true);
+              void handleRefreshAutoBackups();
+            }}
             aria-label="打开设置"
             title="设置"
           >
@@ -1990,11 +2062,18 @@ function App() {
                     <option value="pbkdf2-sha512-high" disabled={!supportedVaultKeyDerivations.includes('pbkdf2-sha512-high')}>PBKDF2-SHA512（高强度）</option>
                   </select>
                 </Field>
+                <Field label="导入冲突处理">
+                  <select value={vaultImportConflictStrategy} onChange={(event) => setVaultImportConflictStrategy(event.currentTarget.value as VaultImportConflictStrategy)}>
+                    <option value="duplicate">保留两份（新建副本）</option>
+                    <option value="skip">跳过冲突项</option>
+                    <option value="overwrite">覆盖本地项</option>
+                  </select>
+                </Field>
                 <div className="settings-button-row export-actions">
                   <button type="button" className="ghost-button" onClick={() => void handleBatchImport()}>
                     批量导入密钥
                   </button>
-                  <button type="button" className="ghost-button" onClick={() => void handleImportVault()}>
+                  <button type="button" className="ghost-button" onClick={() => void handleImportVault().catch((error) => window.electronAPI.showTip('error', error instanceof Error ? error.message : '导入密码库失败'))}>
                     导入加密库
                   </button>
 
@@ -2057,6 +2136,37 @@ function App() {
                     style={{"width":'150px'}}
                   />
                 </Field>
+                <Field label="自动备份密码">
+                  <div className="secret-field settings-secret-field">
+                    <input
+                      type={isAutoBackupPasswordVisible ? 'text' : 'password'}
+                      value={autoBackupPassword}
+                      onChange={(event) => setAutoBackupPassword(event.currentTarget.value)}
+                      placeholder={settingsDraft.autoBackup.passwordConfigured ? '已配置，输入新密码可更新' : '启用自动备份时必须设置'}
+                      autoComplete="new-password"
+                    />
+                    <div className="secret-actions">
+                      <button
+                        type="button"
+                        className="ghost-button secret-action-button icon-action-button"
+                        onClick={() => setIsAutoBackupPasswordVisible((visible) => !visible)}
+                        aria-label={isAutoBackupPasswordVisible ? '隐藏自动备份密码' : '显示自动备份密码'}
+                        title={isAutoBackupPasswordVisible ? '隐藏自动备份密码' : '显示自动备份密码'}
+                      >
+                        <img src={isAutoBackupPasswordVisible ? 'assets/png/eye-crossed.png' : 'assets/png/eye.png'} alt="" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                </Field>
+                <Field label="保留备份份数">
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={settingsDraft.autoBackup.retentionCount}
+                    onChange={(event) => updateAutoBackupSettings({ retentionCount: Number(event.currentTarget.value) || 1 })}
+                  />
+                </Field>
                 <div className="field">
                   <span>存储位置</span>
                   <div className="directory-picker-row">
@@ -2073,7 +2183,20 @@ function App() {
                   </div>
                 </div>
               </div>
-              <p className="settings-help">自动备份文件名为 <code>pwd_note_auto_backup.pwdbackup</code>，每次执行会覆盖同一文件。</p>
+              <p className="settings-help">自动备份使用独立密码加密，每次生成一个快照，并按保留份数自动清理旧文件。</p>
+              <div className="field full auto-backup-restore-field">
+                <span>恢复自动备份</span>
+                <div className="auto-backup-restore-row">
+                  <select value={selectedAutoBackupPath} onChange={(event) => setSelectedAutoBackupPath(event.currentTarget.value)}>
+                    <option value="">请选择备份快照</option>
+                    {autoBackupFiles.map((file) => (
+                      <option key={file.path} value={file.path}>{file.name}（{formatTime(file.createdAt)}）</option>
+                    ))}
+                  </select>
+                  <button type="button" className="ghost-button" onClick={() => void handleRefreshAutoBackups()}>刷新列表</button>
+                  <button type="button" className="primary-button" disabled={isBusy || !selectedAutoBackupPath} onClick={() => void handleRestoreAutoBackup()}>恢复选中备份</button>
+                </div>
+              </div>
             </section>
 
             <div className="settings-grid">

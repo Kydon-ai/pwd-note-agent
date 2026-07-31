@@ -42,13 +42,13 @@ const electronAPI: ElectronAPI = {
     ipcRenderer.on('init-data', (_event, data) => cb(data));
   },
   openAddPasswordWindow: (data) => ipcRenderer.invoke('open-add-password-window', data),
+  exportPasswords: (passwords) => ipcRenderer.invoke('export-passwords', passwords),
+  importPasswords: () => ipcRenderer.invoke('import-passwords'),
   onInitAddPwdItem: (cb) => {
     ipcRenderer.on('init-data-add-pwd-item', (_event, data) => cb(data));
   },
   resetStore: () => ipcRenderer.invoke('reset-store'),
   showConfirm: (msg) => ipcRenderer.invoke('confirm-delete', msg),
-  exportPasswords: (passwords) => ipcRenderer.invoke('export-passwords', passwords),
-  importPasswords: () => ipcRenderer.invoke('import-passwords'),
   isDevEnvironment: () => ipcRenderer.invoke('is-dev-environment'),
   getVaultStatus: () => ipcRenderer.invoke('get-vault-status'),
   setupMasterPassword: (passphrase) => ipcRenderer.invoke('setup-master-password', passphrase),
@@ -59,6 +59,9 @@ const electronAPI: ElectronAPI = {
   getSupportedVaultKeyDerivations: () => ipcRenderer.invoke('get-supported-vault-key-derivations'),
   saveVaultSettings: (settings) => ipcRenderer.invoke('save-vault-settings', settings),
   chooseAutoBackupDirectory: () => ipcRenderer.invoke('choose-auto-backup-directory'),
+  setAutoBackupPassword: (password) => ipcRenderer.invoke('set-auto-backup-password', password),
+  listAutoBackups: (directory) => ipcRenderer.invoke('list-auto-backups', directory),
+  restoreAutoBackup: (filePath, password) => ipcRenderer.invoke('restore-auto-backup', filePath, password),
   listVaultRecords: (query) => ipcRenderer.invoke('list-vault-records', query),
   getVaultRecord: (id) => ipcRenderer.invoke('get-vault-record', id),
   saveVaultRecord: (record, vaultId) => ipcRenderer.invoke('save-vault-record', record, vaultId),
