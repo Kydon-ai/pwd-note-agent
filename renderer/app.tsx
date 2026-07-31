@@ -126,7 +126,7 @@ function App() {
   const [showVaultManager, setShowVaultManager] = useState(false);
   const [batchImportText, setBatchImportText] = useState('');
   const [openActionMenuKey, setOpenActionMenuKey] = useState<string | null>(null);
-  const [openActionMenuPosition, setOpenActionMenuPosition] = useState<{ top: number; right: number } | null>(null);
+  const [openActionMenuPosition, setOpenActionMenuPosition] = useState<{ top: number; left: number } | null>(null);
   const [renameDialog, setRenameDialog] = useState<RenameDialogState | null>(null);
   const [vaults, setVaults] = useState<PasswordVault[]>([]);
   const [activeVaultId, setActiveVaultId] = useState('default');
@@ -214,7 +214,7 @@ function App() {
     return () => document.removeEventListener('click', closeMenu);
   }, [openActionMenuKey]);
 
-  /** 在父级记录项的位置打开操作菜单，避免被滚动容器裁剪。 */
+  /** 以更多按钮为锚点打开操作菜单，优先向右展开并避免遮挡按钮。 */
   function handleToggleActionMenu(event: MouseEvent<HTMLButtonElement>, menuKey: string): void {
     event.stopPropagation();
     if (openActionMenuKey === menuKey) {
@@ -223,16 +223,20 @@ function App() {
       return;
     }
 
-    const parentItem = event.currentTarget.closest('.record-item-row, .session-item');
-    const parentRect = parentItem?.getBoundingClientRect();
-    if (!parentRect) {
-      return;
-    }
+    const buttonRect = event.currentTarget.getBoundingClientRect();
+    const menuWidth = 140;
+    const menuHeight = 132;
+    const viewportGap = 8;
+    const hasRoomOnRight = window.innerWidth - buttonRect.right - viewportGap >= menuWidth;
+    const left = hasRoomOnRight
+      ? buttonRect.right + viewportGap
+      : Math.max(viewportGap, buttonRect.left - menuWidth - viewportGap);
+    const top = Math.min(
+      Math.max(viewportGap, buttonRect.top),
+      Math.max(viewportGap, window.innerHeight - menuHeight - viewportGap),
+    );
 
-    setOpenActionMenuPosition({
-      top: parentRect.top,
-      right: Math.max(8, window.innerWidth - parentRect.right),
-    });
+    setOpenActionMenuPosition({ top, left });
     setOpenActionMenuKey(menuKey);
   }
 
@@ -1534,7 +1538,7 @@ function App() {
                           <div
                             className="item-action-menu"
                             role="menu"
-                            style={openActionMenuPosition ? { top: openActionMenuPosition.top, right: openActionMenuPosition.right } : undefined}
+                            style={openActionMenuPosition ? { top: openActionMenuPosition.top, left: openActionMenuPosition.left } : undefined}
                             onClick={(event) => event.stopPropagation()}
                           >
                             <button type="button" role="menuitem" onClick={() => void handleToggleRecordPinned(record)}>
@@ -1889,7 +1893,7 @@ function App() {
                               <div
                                 className="item-action-menu"
                                 role="menu"
-                                style={openActionMenuPosition ? { top: openActionMenuPosition.top, right: openActionMenuPosition.right } : undefined}
+                                style={openActionMenuPosition ? { top: openActionMenuPosition.top, left: openActionMenuPosition.left } : undefined}
                                 onClick={(event) => event.stopPropagation()}
                               >
                                 <button type="button" role="menuitem" onClick={() => void handleToggleSessionPinned(session)}>
