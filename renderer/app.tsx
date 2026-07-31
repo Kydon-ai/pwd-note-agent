@@ -535,7 +535,9 @@ function App() {
 
     setIsBusy(true);
     try {
-      const saved = await window.electronAPI.saveVaultRecord(draftToRecord(draft));
+      const record = draftToRecord({ ...draft, vaultId: activeVaultId });
+      console.info('[Pwd-Note] 保存密钥记录', { recordId: record.id, vaultId: record.vaultId });
+      const saved = await window.electronAPI.saveVaultRecord(record);
       await refreshRecords(deferredSearchInput);
       startTransition(() => {
         setSelectedRecordId(saved.id);
@@ -1089,7 +1091,7 @@ function App() {
         }
 
         const record = createGeneratedRecord({
-          draft,
+          draft: { ...draft, vaultId: activeVaultId },
           password: generated.password,
           index,
           count: DEFAULT_BATCH_GENERATE_COUNT,
