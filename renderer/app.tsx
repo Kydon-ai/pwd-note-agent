@@ -2289,7 +2289,7 @@ function App() {
                 <input
                   type="number"
                   min={1}
-                  max={8}
+                  max={99}
                   value={settingsDraft.assistant.maxToolRounds}
                   onChange={(event) => {
                     const maxToolRounds = Number(event.currentTarget.value) || 4;

@@ -1217,7 +1217,7 @@ function normalizeAppSettings(raw: unknown, sessionKey: Buffer | null): AppSetti
           : DEFAULT_ASSISTANT_SETTINGS.systemPrompt,
       maxToolRounds:
         typeof currentAssistant.maxToolRounds === 'number'
-          ? Math.max(1, Math.min(currentAssistant.maxToolRounds, 8))
+          ? Math.max(1, Math.min(currentAssistant.maxToolRounds, 99))
           : DEFAULT_ASSISTANT_SETTINGS.maxToolRounds,
       allowSecretMaterialToCloud:
         typeof currentAssistant.allowSecretMaterialToCloud === 'boolean'
