@@ -46,6 +46,12 @@ interface ConfirmDialogState extends ConfirmMessage {
   resolve: (confirmed: boolean) => void;
 }
 
+interface RenameDialogState {
+  kind: 'record' | 'session';
+  id: string;
+  value: string;
+}
+
 interface VaultEditorDraft extends PasswordVault {}
 
 const BUILT_IN_VAULT_ICONS = ['🔐', '🗝️', '💼', '🏠', '🛡️', '☁️', '💳', '🧪'];
@@ -119,6 +125,8 @@ function App() {
   const [showBatchImportModal, setShowBatchImportModal] = useState(false);
   const [showVaultManager, setShowVaultManager] = useState(false);
   const [batchImportText, setBatchImportText] = useState('');
+  const [openActionMenuKey, setOpenActionMenuKey] = useState<string | null>(null);
+  const [renameDialog, setRenameDialog] = useState<RenameDialogState | null>(null);
   const [vaults, setVaults] = useState<PasswordVault[]>([]);
   const [activeVaultId, setActiveVaultId] = useState('default');
   const [vaultSearchInput, setVaultSearchInput] = useState('');
@@ -184,6 +192,17 @@ function App() {
     }
     return vaults.filter((vault) => `${vault.name} ${vault.description}`.toLowerCase().includes(query));
   }, [vaultSearchInput, vaults]);
+
+  /** 当用户点击菜单外部时关闭记录操作菜单。 */
+  useEffect(() => {
+    if (!openActionMenuKey) {
+      return;
+    }
+
+    const closeMenu = () => setOpenActionMenuKey(null);
+    document.addEventListener('click', closeMenu);
+    return () => document.removeEventListener('click', closeMenu);
+  }, [openActionMenuKey]);
 
   /** 保存助手会话，使用 ref 读取最新数据以避免流式订阅捕获旧闭包。 */
   const persistAssistantSession = useCallback(async (sessionId: string, messages: UiChatMessage[], titleHint: string): Promise<void> => {
@@ -721,6 +740,7 @@ function App() {
     try {
       await window.electronAPI.setVaultRecordPinned(record.id, !record.isPinned);
       await refreshRecords(deferredSearchInput);
+      setOpenActionMenuKey(null);
     } catch (error) {
       window.electronAPI.showTip('error', error instanceof Error ? error.message : '更新置顶状态失败');
     }
@@ -734,8 +754,131 @@ function App() {
         .sort((left, right) => Number(Boolean(right.isPinned)) - Number(Boolean(left.isPinned)) || Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
       assistantSessionsRef.current = nextSessions;
       setAssistantSessions(nextSessions);
+      setOpenActionMenuKey(null);
     } catch (error) {
       window.electronAPI.showTip('error', error instanceof Error ? error.message : '更新会话置顶状态失败');
+    }
+  }
+
+  /** 删除指定的密码记录，供记录操作菜单复用。 */
+  async function handleDeleteRecordById(recordId: string, recordTitle: string): Promise<void> {
+    const confirmed = await requestConfirmation({
+      title: '删除密钥',
+      message: `确定要删除“${recordTitle}”吗？`,
+      detail: '删除后无法恢复。',
+    });
+    if (!confirmed) {
+      return;
+    }
+
+    setIsBusy(true);
+    try {
+      await window.electronAPI.deleteVaultRecordById(recordId);
+      const remaining = recordSummaries.filter((record) => record.id !== recordId);
+      setRecordSummaries(remaining);
+      if (selectedRecordId === recordId) {
+        setSelectedRecordId(remaining[0]?.id ?? null);
+        if (remaining.length === 0) {
+          setDraft(createEmptyDraft(activeVaultId));
+        }
+      }
+      setOpenActionMenuKey(null);
+      window.electronAPI.showTip('success', '密钥已删除');
+    } catch (error) {
+      window.electronAPI.showTip('error', error instanceof Error ? error.message : '删除密钥失败');
+    } finally {
+      setIsBusy(false);
+    }
+  }
+
+  /** 打开记录或会话的重命名弹窗。 */
+  function handleOpenRenameDialog(kind: RenameDialogState['kind'], id: string, value: string): void {
+    setOpenActionMenuKey(null);
+    setRenameDialog({ kind, id, value });
+  }
+
+  /** 保存记录或会话的新名称。 */
+  async function handleSubmitRename(nextValue?: string): Promise<void> {
+    if (!renameDialog) {
+      return;
+    }
+
+    const name = (nextValue ?? renameDialog.value).trim();
+    if (!name) {
+      window.electronAPI.showTip('warn', '名称不能为空');
+      return;
+    }
+
+    setIsBusy(true);
+    try {
+      if (renameDialog.kind === 'record') {
+        const record = await window.electronAPI.getVaultRecord(renameDialog.id);
+        if (!record) {
+          throw new Error('找不到要重命名的密钥');
+        }
+        const saved = await window.electronAPI.saveVaultRecord({
+          ...record,
+          account: name,
+          isModify: true,
+          updateTime: new Date().toISOString(),
+        });
+        await refreshRecords(deferredSearchInput);
+        setSelectedRecordId(saved.id);
+        setDraft(recordToDraft(saved));
+        window.electronAPI.showTip('success', '密钥已重命名');
+      } else {
+        const session = assistantSessionsRef.current.find((item) => item.id === renameDialog.id);
+        if (!session) {
+          throw new Error('找不到要重命名的会话');
+        }
+        const saved = await window.electronAPI.saveAssistantSession({
+          ...session,
+          title: name,
+          updatedAt: new Date().toISOString(),
+        });
+        const nextSessions = [saved, ...assistantSessionsRef.current.filter((item) => item.id !== saved.id)]
+          .sort((left, right) => Number(Boolean(right.isPinned)) - Number(Boolean(left.isPinned)) || Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
+        assistantSessionsRef.current = nextSessions;
+        setAssistantSessions(nextSessions);
+        window.electronAPI.showTip('success', '会话已重命名');
+      }
+      setRenameDialog(null);
+    } catch (error) {
+      window.electronAPI.showTip('error', error instanceof Error ? error.message : '重命名失败');
+    } finally {
+      setIsBusy(false);
+    }
+  }
+
+  /** 删除指定的助手会话并同步当前会话状态。 */
+  async function handleDeleteSession(session: AssistantSession): Promise<void> {
+    const confirmed = await requestConfirmation({
+      title: '删除会话',
+      message: `确定要删除“${session.title}”吗？`,
+      detail: '删除后无法恢复。',
+    });
+    if (!confirmed) {
+      return;
+    }
+
+    setIsBusy(true);
+    try {
+      await window.electronAPI.deleteAssistantSession(session.id);
+      const nextSessions = assistantSessionsRef.current.filter((item) => item.id !== session.id);
+      assistantSessionsRef.current = nextSessions;
+      setAssistantSessions(nextSessions);
+      if (currentAssistantSessionId === session.id) {
+        currentAssistantSessionIdRef.current = null;
+        setCurrentAssistantSessionId(null);
+        setChatMessages([createAssistantGreeting()]);
+        setAssistantView('chat');
+      }
+      setOpenActionMenuKey(null);
+      window.electronAPI.showTip('success', '会话已删除');
+    } catch (error) {
+      window.electronAPI.showTip('error', error instanceof Error ? error.message : '删除会话失败');
+    } finally {
+      setIsBusy(false);
     }
   }
 
@@ -1191,8 +1334,8 @@ function App() {
                   {filteredVaults.length === 0 && <div className="empty-block">没有匹配的密码库</div>}
                 </div>
                 {/* The vault editor is rendered as a modal below the main layout. */}
-                {((vaultEditorDraft: VaultEditorDraft) => (
-                  false && (
+                {/* legacy inline vault editor removed; the modal below owns this form.
+
                   <section className="vault-editor-card">
                     <div className="settings-section-head">
                       <div>
@@ -1237,7 +1380,7 @@ function App() {
                     </div>
                   </section>
                   )
-                ))(vaultEditorDraft!)}
+                */}
               </div>
             </div>
           )}
@@ -1291,13 +1434,41 @@ function App() {
                 </button>
                 <button
                   type="button"
-                  className={record.isPinned ? 'ghost-button pin-secondary-button pinned' : 'ghost-button pin-secondary-button'}
+                  className="legacy-pin-action"
                   onClick={() => void handleToggleRecordPinned(record)}
                   aria-label={record.isPinned ? '取消置顶密钥' : '置顶密钥'}
                   title={record.isPinned ? '取消置顶' : '置顶'}
                 >
                   {record.isPinned ? '★ 已置顶' : '☆ 置顶'}
                 </button>
+                <div className="item-actions-wrap">
+                  <button
+                    type="button"
+                    className="ghost-button more-button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setOpenActionMenuKey((current) => current === `record:${record.id}` ? null : `record:${record.id}`);
+                    }}
+                    aria-label="打开密钥操作菜单"
+                    aria-expanded={openActionMenuKey === `record:${record.id}`}
+                    title="更多操作"
+                  >
+                    …
+                  </button>
+                  {openActionMenuKey === `record:${record.id}` && (
+                    <div className="item-action-menu" role="menu" onClick={(event) => event.stopPropagation()}>
+                      <button type="button" role="menuitem" onClick={() => void handleToggleRecordPinned(record)}>
+                        {record.isPinned ? '取消置顶' : '置顶'}
+                      </button>
+                      <button type="button" role="menuitem" onClick={() => handleOpenRenameDialog('record', record.id, record.account || record.title)}>
+                        重命名
+                      </button>
+                      <button type="button" role="menuitem" className="danger" onClick={() => void handleDeleteRecordById(record.id, record.title)}>
+                        删除
+                      </button>
+                    </div>
+                  )}
+                </div>
                 </div>
               ))}
               {recordSummaries.length === 0 && (
@@ -1615,13 +1786,41 @@ function App() {
                       </button>
                       <button
                         type="button"
-                        className={session.isPinned ? 'ghost-button pin-secondary-button pinned' : 'ghost-button pin-secondary-button'}
+                        className="legacy-pin-action"
                         onClick={() => void handleToggleSessionPinned(session)}
                         aria-label={session.isPinned ? '取消置顶会话' : '置顶会话'}
                         title={session.isPinned ? '取消置顶' : '置顶'}
                       >
                         {session.isPinned ? '★ 已置顶' : '☆ 置顶'}
                       </button>
+                      <div className="item-actions-wrap">
+                        <button
+                          type="button"
+                          className="ghost-button more-button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setOpenActionMenuKey((current) => current === `session:${session.id}` ? null : `session:${session.id}`);
+                          }}
+                          aria-label="打开会话操作菜单"
+                          aria-expanded={openActionMenuKey === `session:${session.id}`}
+                          title="更多操作"
+                        >
+                          …
+                        </button>
+                        {openActionMenuKey === `session:${session.id}` && (
+                          <div className="item-action-menu" role="menu" onClick={(event) => event.stopPropagation()}>
+                            <button type="button" role="menuitem" onClick={() => void handleToggleSessionPinned(session)}>
+                              {session.isPinned ? '取消置顶' : '置顶'}
+                            </button>
+                            <button type="button" role="menuitem" onClick={() => handleOpenRenameDialog('session', session.id, session.title)}>
+                              重命名
+                            </button>
+                            <button type="button" role="menuitem" className="danger" onClick={() => void handleDeleteSession(session)}>
+                              删除
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   ))}
                   {assistantSessions.length === 0 && <span className="session-empty">发送第一条消息后，会话会自动记录在这里。</span>}
@@ -2106,6 +2305,15 @@ function App() {
         />
       )}
 
+      {renameDialog && (
+        <RenameDialog
+          kind={renameDialog.kind}
+          initialValue={renameDialog.value}
+          onClose={() => setRenameDialog(null)}
+          onSubmit={(value) => handleSubmitRename(value)}
+        />
+      )}
+
       {confirmDialog && (
         <div className="modal-backdrop confirm-backdrop" role="presentation" onClick={() => resolveConfirmDialog(false)}>
           <div
@@ -2222,6 +2430,58 @@ function App() {
  * content: 模型返回的 Markdown 文本。
  * 返回值: 不使用 innerHTML 的安全 React 内容树。
  */
+interface RenameDialogProps {
+  kind: RenameDialogState['kind'];
+  initialValue: string;
+  onClose: () => void;
+  onSubmit: (value: string) => Promise<void>;
+}
+
+/** 重命名弹窗：在局部状态中编辑名称，提交后由父组件执行实际保存。 */
+function RenameDialog(props: RenameDialogProps): ReactNode {
+  const [value, setValue] = useState(props.initialValue);
+  const [isSaving, setIsSaving] = useState(false);
+
+  /** 校验名称并提交重命名请求。 */
+  async function handleSubmit(): Promise<void> {
+    if (!value.trim()) {
+      window.electronAPI.showTip('warn', '名称不能为空');
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      await props.onSubmit(value);
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  return (
+    <div className="modal-backdrop rename-backdrop" role="presentation" onClick={props.onClose}>
+      <div className="rename-dialog panel" role="dialog" aria-modal="true" aria-labelledby="rename-dialog-title" onClick={(event) => event.stopPropagation()}>
+        <div className="settings-section-head">
+          <div>
+            <p className="eyebrow">Rename</p>
+            <h2 id="rename-dialog-title">{props.kind === 'record' ? '重命名密钥' : '重命名会话'}</h2>
+          </div>
+          <button type="button" className="icon-button" onClick={props.onClose} aria-label="关闭重命名弹窗">×</button>
+        </div>
+        <ClearableInput
+          value={value}
+          onChange={(event) => setValue(event.currentTarget.value)}
+          onClear={() => setValue('')}
+          placeholder="请输入名称"
+        />
+        <div className="action-row rename-actions">
+          <button type="button" className="ghost-button" onClick={props.onClose} disabled={isSaving}>取消</button>
+          <button type="button" className="primary-button" onClick={() => void handleSubmit()} disabled={isSaving}>保存</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 interface VaultEditorDialogProps {
   initialVault: PasswordVault;
   onClose: () => void;
