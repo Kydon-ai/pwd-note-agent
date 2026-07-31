@@ -131,13 +131,14 @@ button:disabled { cursor: not-allowed; opacity: 0.5; transform: none !important;
 .search-box { margin-bottom: 12px; }
 .record-list, .chat-scroll { display: grid; align-content: start; gap: 8px; min-height: 0; overflow-x: hidden; overflow-y: auto; }
 .record-list { grid-auto-rows: max-content; padding-right: 2px; }
-.record-item-row { display: flex; align-items: stretch; gap: 4px; min-width: 0; }
-.record-item { width: 100%; height: 116px; max-height: 116px; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; padding: 11px 12px; text-align: left; background: var(--white); transition: transform 140ms ease, border-color 140ms ease, background-color 140ms ease; }
+.record-item-row { position: relative; display: flex; align-items: stretch; gap: 4px; min-width: 0; }
+.record-item { width: 100%; height: 116px; max-height: 116px; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; padding: 11px 48px 11px 12px; text-align: left; background: var(--white); transition: transform 140ms ease, border-color 140ms ease, background-color 140ms ease; }
 .record-item-row .record-item { flex: 1; min-width: 0; }
 .record-item:hover { transform: translateX(2px); border-color: var(--blue); }
 .record-item.active { border-color: var(--blue); background: var(--gray-light); box-shadow: inset 3px 0 0 var(--blue); }
 .legacy-pin-action { display: none; }
 .item-actions-wrap { position: relative; flex: 0 0 auto; align-self: center; }
+.record-item-row > .item-actions-wrap, .session-item > .item-actions-wrap { position: absolute; top: 7px; right: 7px; z-index: 3; }
 .more-button { width: 30px; height: 30px; padding: 0 0 5px; border-color: var(--line); color: var(--gray); background: var(--white); font-size: 1.2rem; line-height: 1; }
 .more-button:hover { color: var(--blue); border-color: var(--blue); transform: none; }
 .item-action-menu { position: absolute; top: calc(100% + 5px); right: 0; z-index: 20; display: grid; min-width: 108px; padding: 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--white); box-shadow: var(--shadow); }
@@ -204,8 +205,8 @@ button:disabled { cursor: not-allowed; opacity: 0.5; transform: none !important;
 .assistant-session-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .assistant-session-head h3 { margin: 2px 0 0; font-size: 15px; }
 .session-list { display: grid; align-content: start; grid-auto-rows: max-content; gap: 6px; max-height: 132px; overflow-y: auto; padding-right: 2px; }
-.session-item { display: flex; align-items: stretch; gap: 0; min-width: 0; border: 1px solid var(--line); background: var(--white); color: var(--black); text-align: left; }
-.session-select-button { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; flex: 1; padding: 8px 10px; border: 0; background: transparent; color: inherit; text-align: left; }
+.session-item { position: relative; display: flex; align-items: stretch; gap: 0; min-width: 0; border: 1px solid var(--line); background: var(--white); color: var(--black); text-align: left; }
+.session-select-button { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; flex: 1; padding: 8px 48px 8px 10px; border: 0; background: transparent; color: inherit; text-align: left; }
 .session-select-button strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-select-button span { flex: 0 0 auto; color: var(--gray); font-size: 11px; }
 .session-item.active { border-color: var(--blue); box-shadow: inset 3px 0 0 var(--blue); }
