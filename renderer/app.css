@@ -323,11 +323,11 @@ button:disabled { cursor: not-allowed; opacity: 0.5; transform: none !important;
 .settings-section-head { align-items: flex-start; }
 .settings-section-head h3 { margin: 0; }
 .settings-section-head p { margin: 4px 0 0; color: var(--gray); font-size: 0.85rem; }
-.settings-action-grid { display: grid; grid-template-columns: minmax(180px, 0.8fr) minmax(180px, 0.8fr) minmax(360px, 1.6fr); align-items: end; gap: 12px; }
+.settings-action-grid { display: grid; grid-template-columns: minmax(180px, 0.8fr) minmax(180px, 0.8fr) minmax(360px, 1.6fr); align-items: end; gap: 12px; min-width: 0; }
 .settings-button-row { justify-content: flex-end; }
-.settings-button-row.export-actions { flex-wrap: nowrap; align-items: center; }
+.settings-button-row.export-actions { grid-column: 1 / -1; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; flex-wrap: nowrap; align-items: center; justify-content: flex-start; }
 .settings-button-row.export-actions > button { flex: 0 0 auto; white-space: nowrap; }
-.settings-button-row.export-actions > .vault-export-selector { flex: 0 1 auto; }
+.settings-button-row.export-actions > .vault-export-selector { flex: 0 1 auto; min-width: 0; }
 .directory-picker-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .settings-help { margin: 0; color: var(--gray); font-size: 0.8rem; line-height: 1.5; }
 .settings-help code { color: var(--blue); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
@@ -358,6 +358,8 @@ button:disabled { cursor: not-allowed; opacity: 0.5; transform: none !important;
   .generator-rule-grid { grid-template-columns: 1fr; }
   .settings-button-row { justify-content: stretch; }
   .settings-button-row button { flex: 1; }
+  .settings-button-row.export-actions { flex-wrap: wrap; justify-content: stretch; }
+  .settings-button-row.export-actions > button, .settings-button-row.export-actions > .vault-export-selector { flex: 1 1 auto; }
   .app-rail { width: 54px; flex-basis: 54px; }
   .rail-button { width: 36px; height: 36px; }
 }
