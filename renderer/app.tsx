@@ -1167,8 +1167,9 @@ function App() {
           </button>
           <button
             type="button"
-            className="rail-button"
+            className={showVaultManager ? 'rail-button active' : 'rail-button'}
             onClick={() => void handleOpenVaultManager()}
+            aria-pressed={showVaultManager}
             aria-label="管理密码库"
             title="管理密码库"
           >
@@ -1187,7 +1188,95 @@ function App() {
         </nav>
 
         <div className="app-content">
-          <div className={isAssistantOpen ? 'workspace-shell assistant-open' : 'workspace-shell assistant-closed'}>
+          {showVaultManager && (
+            <div className="vault-manager-page">
+              <div className="vault-manager-page-head">
+                <div>
+                  <p className="eyebrow">Vault Manager</p>
+                  <h1>密码库管理</h1>
+                  <p>每个密码库拥有独立的密钥目录和 AI 会话历史。</p>
+                </div>
+                <button type="button" className="ghost-button" onClick={() => setShowVaultManager(false)}>返回当前工作台</button>
+              </div>
+              <div className="vault-manager-toolbar">
+                <ClearableInput
+                  value={vaultSearchInput}
+                  onChange={(event) => setVaultSearchInput(event.currentTarget.value)}
+                  onClear={() => setVaultSearchInput('')}
+                  placeholder="搜索密码库名称或备注"
+                />
+                <button type="button" className="primary-button" onClick={handleNewVault}>新增密码库</button>
+              </div>
+              <div className="vault-manager-body">
+                <div className="vault-manager-list">
+                  {filteredVaults.map((vault) => (
+                    <article key={vault.id} className={vault.id === activeVaultId ? 'vault-card active' : 'vault-card'}>
+                      <button type="button" className="vault-card-main" onClick={() => handleSelectVault(vault)}>
+                        <span className="vault-card-icon">
+                          {vault.icon.startsWith('data:') ? <img src={vault.icon} alt="" /> : vault.icon}
+                        </span>
+                        <span className="vault-card-copy">
+                          <strong>{vault.name}</strong>
+                          <small>{vault.description || '暂无备注'}</small>
+                        </span>
+                      </button>
+                      <div className="vault-card-actions">
+                        <button type="button" className="ghost-button" onClick={() => handleEditVault(vault)}>编辑</button>
+                        <button type="button" className="ghost-button danger" disabled={vault.isDefault} onClick={() => void handleDeleteVault(vault)}>删除</button>
+                      </div>
+                    </article>
+                  ))}
+                  {filteredVaults.length === 0 && <div className="empty-block">没有匹配的密码库</div>}
+                </div>
+                {vaultEditorDraft && (
+                  <section className="vault-editor-card">
+                    <div className="settings-section-head">
+                      <div>
+                        <h3>{vaultEditorDraft.isDefault ? '编辑默认密码库' : '编辑密码库'}</h3>
+                        <p>密码库名称、备注和图标可以随时修改。</p>
+                      </div>
+                      <button type="button" className="icon-button" onClick={() => setVaultEditorDraft(null)} aria-label="取消编辑密码库">×</button>
+                    </div>
+                    <Field label="名称">
+                      <ClearableInput
+                        value={vaultEditorDraft.name}
+                        onChange={(event) => setVaultEditorDraft((current) => current ? { ...current, name: event.currentTarget.value } : current)}
+                        onClear={() => setVaultEditorDraft((current) => current ? { ...current, name: '' } : current)}
+                        placeholder="例如：个人、工作、实验室"
+                      />
+                    </Field>
+                    <Field label="备注">
+                      <ClearableTextarea
+                        value={vaultEditorDraft.description}
+                        onChange={(event) => setVaultEditorDraft((current) => current ? { ...current, description: event.currentTarget.value } : current)}
+                        onClear={() => setVaultEditorDraft((current) => current ? { ...current, description: '' } : current)}
+                        rows={3}
+                        placeholder="说明这个密码库的用途"
+                      />
+                    </Field>
+                    <div className="field">
+                      <span>图标</span>
+                      <div className="vault-icon-picker">
+                        {BUILT_IN_VAULT_ICONS.map((icon) => (
+                          <button type="button" key={icon} className={vaultEditorDraft.icon === icon ? 'vault-icon-option active' : 'vault-icon-option'} onClick={() => setVaultEditorDraft((current) => current ? { ...current, icon } : current)}>{icon}</button>
+                        ))}
+                        <label className="vault-icon-upload">
+                          上传 1:1 图片
+                          <input type="file" accept="image/*" onChange={handleVaultIconUpload} />
+                        </label>
+                      </div>
+                      {vaultEditorDraft.icon.startsWith('data:') && <img className="vault-custom-icon-preview" src={vaultEditorDraft.icon} alt="自定义密码库图标预览" />}
+                    </div>
+                    <div className="action-row vault-editor-actions">
+                      <button type="button" className="primary-button" onClick={() => void handleSaveVault()}>保存密码库</button>
+                      <button type="button" className="ghost-button" onClick={() => setVaultEditorDraft(null)}>取消</button>
+                    </div>
+                  </section>
+                )}
+              </div>
+            </div>
+          )}
+          <div className={showVaultManager ? 'workspace-shell page-hidden' : isAssistantOpen ? 'workspace-shell assistant-open' : 'workspace-shell assistant-closed'}>
         <div className={`workspace-grid ${isAssistantOpen ? 'assistant-open' : 'assistant-closed'}${isVaultDirectoryVisible ? '' : ' directory-hidden'}`}>
           {isVaultDirectoryVisible && <aside ref={sidebarRef} className="sidebar panel">
             <div className="panel-head">
@@ -1637,7 +1726,7 @@ function App() {
       </div>
       </div>
 
-      {!isAssistantOpen && (
+      {!showVaultManager && !isAssistantOpen && (
         <button
           type="button"
           className="assistant-reveal-button"
@@ -1647,96 +1736,6 @@ function App() {
         >
           AI 助手
         </button>
-      )}
-
-      {showVaultManager && (
-        <div className="modal-backdrop" role="presentation" onClick={() => setShowVaultManager(false)}>
-          <div className="vault-manager-dialog panel" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
-            <div className="panel-head">
-              <div>
-                <p className="eyebrow">Vault Manager</p>
-                <h2>密码库管理</h2>
-              </div>
-              <button type="button" className="icon-button" onClick={() => setShowVaultManager(false)} aria-label="关闭密码库管理">×</button>
-            </div>
-            <div className="vault-manager-toolbar">
-              <ClearableInput
-                value={vaultSearchInput}
-                onChange={(event) => setVaultSearchInput(event.currentTarget.value)}
-                onClear={() => setVaultSearchInput('')}
-                placeholder="搜索密码库名称或备注"
-              />
-              <button type="button" className="primary-button" onClick={handleNewVault}>新增密码库</button>
-            </div>
-            <div className="vault-manager-body">
-              <div className="vault-manager-list">
-                {filteredVaults.map((vault) => (
-                  <article key={vault.id} className={vault.id === activeVaultId ? 'vault-card active' : 'vault-card'}>
-                    <button type="button" className="vault-card-main" onClick={() => handleSelectVault(vault)}>
-                      <span className="vault-card-icon">
-                        {vault.icon.startsWith('data:') ? <img src={vault.icon} alt="" /> : vault.icon}
-                      </span>
-                      <span className="vault-card-copy">
-                        <strong>{vault.name}</strong>
-                        <small>{vault.description || '暂无备注'}</small>
-                      </span>
-                    </button>
-                    <div className="vault-card-actions">
-                      <button type="button" className="ghost-button" onClick={() => handleEditVault(vault)}>编辑</button>
-                      <button type="button" className="ghost-button danger" disabled={vault.isDefault} onClick={() => void handleDeleteVault(vault)}>删除</button>
-                    </div>
-                  </article>
-                ))}
-                {filteredVaults.length === 0 && <div className="empty-block">没有匹配的密码库</div>}
-              </div>
-              {vaultEditorDraft && (
-                <section className="vault-editor-card">
-                  <div className="settings-section-head">
-                    <div>
-                      <h3>{vaultEditorDraft.isDefault ? '编辑默认密码库' : '编辑密码库'}</h3>
-                      <p>每个密码库拥有独立的密钥目录和 AI 会话历史。</p>
-                    </div>
-                    <button type="button" className="icon-button" onClick={() => setVaultEditorDraft(null)} aria-label="取消编辑密码库">×</button>
-                  </div>
-                  <Field label="名称">
-                    <ClearableInput
-                      value={vaultEditorDraft.name}
-                      onChange={(event) => setVaultEditorDraft((current) => current ? { ...current, name: event.currentTarget.value } : current)}
-                      onClear={() => setVaultEditorDraft((current) => current ? { ...current, name: '' } : current)}
-                      placeholder="例如：个人、工作、实验室"
-                    />
-                  </Field>
-                  <Field label="备注">
-                    <ClearableTextarea
-                      value={vaultEditorDraft.description}
-                      onChange={(event) => setVaultEditorDraft((current) => current ? { ...current, description: event.currentTarget.value } : current)}
-                      onClear={() => setVaultEditorDraft((current) => current ? { ...current, description: '' } : current)}
-                      rows={3}
-                      placeholder="说明这个密码库的用途"
-                    />
-                  </Field>
-                  <div className="field">
-                    <span>图标</span>
-                    <div className="vault-icon-picker">
-                      {BUILT_IN_VAULT_ICONS.map((icon) => (
-                        <button type="button" key={icon} className={vaultEditorDraft.icon === icon ? 'vault-icon-option active' : 'vault-icon-option'} onClick={() => setVaultEditorDraft((current) => current ? { ...current, icon } : current)}>{icon}</button>
-                      ))}
-                      <label className="vault-icon-upload">
-                        上传 1:1 图片
-                        <input type="file" accept="image/*" onChange={handleVaultIconUpload} />
-                      </label>
-                    </div>
-                    {vaultEditorDraft.icon.startsWith('data:') && <img className="vault-custom-icon-preview" src={vaultEditorDraft.icon} alt="自定义密码库图标预览" />}
-                  </div>
-                  <div className="action-row vault-editor-actions">
-                    <button type="button" className="primary-button" onClick={() => void handleSaveVault()}>保存密码库</button>
-                    <button type="button" className="ghost-button" onClick={() => setVaultEditorDraft(null)}>取消</button>
-                  </div>
-                </section>
-              )}
-            </div>
-          </div>
-        </div>
       )}
 
       {showSettings && settingsDraft && (

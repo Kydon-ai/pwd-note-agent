@@ -74,6 +74,11 @@ textarea { resize: vertical; }
 .rail-button:active { transform: translateY(0) scale(0.96); }
 
 .app-content { flex: 1; min-width: 0; }
+.page-hidden { display: none !important; }
+.vault-manager-page { min-height: 100vh; padding: 22px; overflow: auto; background: var(--gray-light); }
+.vault-manager-page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 18px; padding: 18px; border: 1px solid var(--line); border-radius: 6px; background: var(--white); box-shadow: var(--shadow); }
+.vault-manager-page-head h1 { margin: 0; color: var(--black); letter-spacing: 0.03em; }
+.vault-manager-page-head p:last-child { margin: 6px 0 0; color: var(--gray); }
 
 .workspace-shell, .security-shell {
   min-height: 100vh;
@@ -264,6 +269,8 @@ button:disabled { cursor: not-allowed; opacity: 0.5; transform: none !important;
 .vault-manager-dialog { width: min(960px, 100%); max-height: 88vh; overflow: auto; padding: 22px; }
 .vault-manager-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; margin-bottom: 14px; }
 .vault-manager-body { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(280px, .9fr); gap: 14px; min-height: 0; }
+.vault-manager-page .vault-manager-body { min-height: calc(100vh - 180px); }
+.vault-manager-page .vault-manager-list { max-height: none; }
 .vault-manager-list { display: grid; align-content: start; gap: 8px; max-height: 58vh; overflow-y: auto; }
 .vault-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 10px; border: 1px solid var(--line); background: var(--white); }
 .vault-card.active { border-color: var(--blue); box-shadow: inset 3px 0 0 var(--blue); }

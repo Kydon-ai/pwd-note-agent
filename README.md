@@ -189,9 +189,9 @@ npm run make
 打包产物会自动带上 `package.json` 中的版本号，例如：
 
 ```text
-PwdNoteSetup-1.6.0.exe
-pwd_note-1.6.0-full.nupkg
-Pwd Note-win32-x64-1.6.0.zip
+PwdNoteSetup-1.6.1.exe
+pwd_note-1.6.1-full.nupkg
+Pwd Note-win32-x64-1.6.1.zip
 ```
 
 ### 4.4 项目结构
