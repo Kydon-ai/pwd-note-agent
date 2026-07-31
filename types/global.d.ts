@@ -57,7 +57,7 @@ declare global {
     chooseAutoBackupDirectory: () => Promise<string | null>;
     listVaultRecords: (query?: VaultQuery) => Promise<VaultRecordSummary[]>;
     getVaultRecord: (id: string) => Promise<PasswordRecord | null>;
-    saveVaultRecord: (record: PasswordRecord) => Promise<PasswordRecord>;
+    saveVaultRecord: (record: PasswordRecord, vaultId?: string) => Promise<PasswordRecord>;
     deleteVaultRecordById: (id: string) => Promise<boolean>;
     setVaultRecordPinned: (id: string, pinned: boolean) => Promise<boolean>;
     runAssistantChat: (request: AssistantChatRequest) => Promise<AssistantChatResponse>;

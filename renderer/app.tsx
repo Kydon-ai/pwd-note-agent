@@ -172,6 +172,7 @@ function App() {
   const recordRequestIdRef = useRef(0);
   const streamRequestIdRef = useRef<string | null>(null);
   const streamingMessageIdRef = useRef<string | null>(null);
+  const activeVaultIdRef = useRef('default');
   const sidebarRef = useRef<HTMLElement | null>(null);
   const assistantSessionsRef = useRef<AssistantSession[]>([]);
   const currentAssistantSessionIdRef = useRef<string | null>(null);
@@ -292,7 +293,11 @@ function App() {
       setSettings(nextSettings);
       setSettingsDraft(nextSettings);
       setVaults(nextVaults);
-      setActiveVaultId((current) => nextVaults.some((vault) => vault.id === current) ? current : nextVaults[0]?.id ?? 'default');
+      setActiveVaultId((current) => {
+        const nextVaultId = nextVaults.some((vault) => vault.id === current) ? current : nextVaults[0]?.id ?? 'default';
+        activeVaultIdRef.current = nextVaultId;
+        return nextVaultId;
+      });
       setExportVaultIds((current) => current.filter((id) => nextVaults.some((vault) => vault.id === id)).length > 0
         ? current.filter((id) => nextVaults.some((vault) => vault.id === id))
         : nextVaults.map((vault) => vault.id));
@@ -535,9 +540,10 @@ function App() {
 
     setIsBusy(true);
     try {
-      const record = draftToRecord({ ...draft, vaultId: activeVaultId });
+      const targetVaultId = activeVaultIdRef.current;
+      const record = draftToRecord({ ...draft, vaultId: targetVaultId });
       console.info('[Pwd-Note] 保存密钥记录', { recordId: record.id, vaultId: record.vaultId });
-      const saved = await window.electronAPI.saveVaultRecord(record);
+      const saved = await window.electronAPI.saveVaultRecord(record, targetVaultId);
       await refreshRecords(deferredSearchInput);
       startTransition(() => {
         setSelectedRecordId(saved.id);
@@ -823,7 +829,7 @@ function App() {
           account: name,
           isModify: true,
           updateTime: new Date().toISOString(),
-        });
+        }, record.vaultId);
         await refreshRecords(deferredSearchInput);
         setSelectedRecordId(saved.id);
         setDraft(recordToDraft(saved));
@@ -897,6 +903,7 @@ function App() {
 
   /** 切换当前密码库，并让记录目录和会话历史自动刷新。 */
   function handleSelectVault(vault: PasswordVault): void {
+    activeVaultIdRef.current = vault.id;
     setActiveVaultId(vault.id);
     setSelectedRecordId(null);
     setDraft(createEmptyDraft(vault.id));
@@ -1091,14 +1098,14 @@ function App() {
         }
 
         const record = createGeneratedRecord({
-          draft: { ...draft, vaultId: activeVaultId },
+          draft: { ...draft, vaultId: activeVaultIdRef.current },
           password: generated.password,
           index,
           count: DEFAULT_BATCH_GENERATE_COUNT,
           generatorOptions,
         });
 
-        const saved = await window.electronAPI.saveVaultRecord(record);
+        const saved = await window.electronAPI.saveVaultRecord(record, activeVaultIdRef.current);
         savedRecords.push(saved);
       }
 
@@ -1209,7 +1216,7 @@ function App() {
     }
 
     try {
-      const result = await window.electronAPI.importBatchText(batchImportText, activeVaultId);
+      const result = await window.electronAPI.importBatchText(batchImportText, activeVaultIdRef.current);
       if (result.imported > 0) {
         await refreshRecords(deferredSearchInput);
       }

@@ -303,7 +303,11 @@ function registerIPC(): void {
   });
   ipcMain.handle('list-vault-records', (_event, query?: VaultQuery) => vaultService.listRecordSummaries(query));
   ipcMain.handle('get-vault-record', (_event, id: string) => vaultService.getRecordById(id));
-  ipcMain.handle('save-vault-record', (_event, record: PasswordRecord) => vaultService.saveRecord(record));
+  ipcMain.handle('save-vault-record', (_event, record: PasswordRecord, vaultId?: string) => {
+    const targetVaultId = typeof vaultId === 'string' && vaultId.trim() ? vaultId : record.vaultId;
+    console.info('[Pwd-Note] 写入密钥记录', { recordId: record.id, vaultId: targetVaultId ?? 'default' });
+    return vaultService.saveRecord({ ...record, vaultId: targetVaultId });
+  });
   ipcMain.handle('delete-vault-record-by-id', (_event, id: string) => vaultService.deleteRecordById(id));
   ipcMain.handle('set-vault-record-pinned', (_event, id: string, pinned: boolean) => vaultService.setVaultRecordPinned(id, pinned));
   ipcMain.handle('run-assistant-chat', (_event, request: AssistantChatRequest) => assistantService.runChat(request));
