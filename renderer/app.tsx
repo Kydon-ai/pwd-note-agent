@@ -988,6 +988,11 @@ function App() {
 
   /** 隐藏或显示左侧密钥目录，并在重新显示时刷新目录。 */
   function handleToggleVaultDirectory(): void {
+    if (showVaultManager) {
+      setShowVaultManager(false);
+      return;
+    }
+
     if (isVaultDirectoryVisible) {
       setIsVaultDirectoryVisible(false);
       return;
@@ -1276,9 +1281,9 @@ function App() {
             type="button"
             className="rail-button rail-key-button"
             onClick={handleToggleVaultDirectory}
-            aria-pressed={isVaultDirectoryVisible}
-            aria-label="显示或隐藏密钥目录"
-            title="显示或隐藏密钥目录"
+            aria-pressed={!showVaultManager && isVaultDirectoryVisible}
+            aria-label={showVaultManager ? '返回当前工作台' : '显示或隐藏密钥目录'}
+            title={showVaultManager ? '返回当前工作台' : '显示或隐藏密钥目录'}
           >
             <span aria-hidden="true">◆</span>
           </button>
@@ -1309,7 +1314,7 @@ function App() {
             <div className="vault-manager-page">
               <div className="vault-manager-page-head">
                 <div>
-                  <p className="eyebrow">Vault Manager</p>
+                  {/* <p className="eyebrow">Vault Manager</p> */}
                   <h1>密码库管理</h1>
                   <p>每个密码库拥有独立的密钥目录和 AI 会话历史。</p>
                 </div>
@@ -1345,54 +1350,6 @@ function App() {
                   ))}
                   {filteredVaults.length === 0 && <div className="empty-block">没有匹配的密码库</div>}
                 </div>
-                {/* The vault editor is rendered as a modal below the main layout. */}
-                {/* legacy inline vault editor removed; the modal below owns this form.
-
-                  <section className="vault-editor-card">
-                    <div className="settings-section-head">
-                      <div>
-                        <h3>{vaultEditorDraft.isDefault ? '编辑默认密码库' : '编辑密码库'}</h3>
-                        <p>密码库名称、备注和图标可以随时修改。</p>
-                      </div>
-                      <button type="button" className="icon-button" onClick={() => setVaultEditorDraft(null)} aria-label="取消编辑密码库">×</button>
-                    </div>
-                    <Field label="名称">
-                      <ClearableInput
-                        value={vaultEditorDraft!.name}
-                        onChange={(event) => setVaultEditorDraft((current) => current ? { ...current, name: event.currentTarget.value } : current)}
-                        onClear={() => setVaultEditorDraft((current) => current ? { ...current, name: '' } : current)}
-                        placeholder="例如：个人、工作、实验室"
-                      />
-                    </Field>
-                    <Field label="备注">
-                      <ClearableTextarea
-                        value={vaultEditorDraft!.description}
-                        onChange={(event) => setVaultEditorDraft((current) => current ? { ...current, description: event.currentTarget.value } : current)}
-                        onClear={() => setVaultEditorDraft((current) => current ? { ...current, description: '' } : current)}
-                        rows={3}
-                        placeholder="说明这个密码库的用途"
-                      />
-                    </Field>
-                    <div className="field">
-                      <span>图标</span>
-                      <div className="vault-icon-picker">
-                        {BUILT_IN_VAULT_ICONS.map((icon) => (
-                          <button type="button" key={icon} className={vaultEditorDraft!.icon === icon ? 'vault-icon-option active' : 'vault-icon-option'} onClick={() => setVaultEditorDraft((current) => current ? { ...current, icon } : current)}>{icon}</button>
-                        ))}
-                        <label className="vault-icon-upload">
-                          上传 1:1 图片
-                          <input type="file" accept="image/*" onChange={() => undefined} />
-                        </label>
-                      </div>
-                      {vaultEditorDraft.icon.startsWith('data:') && <img className="vault-custom-icon-preview" src={vaultEditorDraft.icon} alt="自定义密码库图标预览" />}
-                    </div>
-                    <div className="action-row vault-editor-actions">
-                      <button type="button" className="primary-button" onClick={() => void handleSaveVault(vaultEditorDraft!)}>保存密码库</button>
-                      <button type="button" className="ghost-button" onClick={() => setVaultEditorDraft(null)}>取消</button>
-                    </div>
-                  </section>
-                  )
-                */}
               </div>
             </div>
           )}
@@ -1550,16 +1507,17 @@ function App() {
                           autoComplete="new-password"
                         />
                         <div className="secret-actions">
-                          <button
-                            type="button"
-                            className="ghost-button secret-action-button clear-action-button"
-                            onClick={() => updateDraft('content', '')}
-                            aria-label="清空密钥"
-                            title="清空密钥"
-                            disabled={!draft.content}
-                          >
-                            ×
-                          </button>
+                          {
+                            draft.content && (<button
+                              type="button"
+                              className="ghost-button secret-action-button clear-action-button"
+                              onClick={() => updateDraft('content', '')}
+                              aria-label="清空密钥"
+                              title="清空密钥"
+                            >
+                              ×
+                            </button>)
+                          }
                           <button
                             type="button"
                             className="ghost-button secret-action-button icon-action-button"
@@ -1946,16 +1904,17 @@ function App() {
                       autoComplete="off"
                     />
                     <div className="secret-actions">
-                      <button
+                     {
+                      transferPassword && ( <button
                         type="button"
                         className="ghost-button secret-action-button clear-action-button"
                         onClick={() => setTransferPassword('')}
                         aria-label="清空备份密码"
                         title="清空备份密码"
-                        disabled={!transferPassword}
                       >
                         ×
-                      </button>
+                      </button>)
+                     }
                       <button
                         type="button"
                         className="ghost-button secret-action-button icon-action-button"
@@ -3123,8 +3082,8 @@ function CopyableInput(props: {
         className={props.className}
       />
       <div className="input-action-group">
-        {props.onClear && (
-          <button type="button" className="input-action-button clear-action-button" onClick={props.onClear} aria-label={`清空${props.copyLabel}`} title={`清空${props.copyLabel}`} disabled={!props.value}>
+        {props.onClear && props.value && (
+          <button type="button" className="input-action-button clear-action-button" onClick={props.onClear} aria-label={`清空${props.copyLabel}`} title={`清空${props.copyLabel}`} >
             ×
           </button>
         )}
@@ -3156,9 +3115,9 @@ function ClearableInput(props: {
         className={props.className}
         readOnly={props.readOnly}
       />
-      <button type="button" className="input-action-button clear-action-button" onClick={props.onClear} aria-label="清空内容" title="清空内容" disabled={!props.value || props.readOnly}>
+      {!(!props.value || props.readOnly) && (<button type="button" className="input-action-button clear-action-button" onClick={props.onClear} aria-label="清空内容" title="清空内容" >
         ×
-      </button>
+      </button>)}
     </div>
   );
 }
