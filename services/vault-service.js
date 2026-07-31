@@ -689,6 +689,8 @@ class VaultService {
             length: record.length,
             tags: uniqueTags(record.tags),
             userName: record.userName ?? 'default',
+            vaultId: record.vaultId ?? DEFAULT_VAULT_ID,
+            isPinned: Boolean(record.isPinned),
         };
         const security = this.getSettings().security;
         if (!security) {
