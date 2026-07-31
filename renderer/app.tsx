@@ -232,7 +232,7 @@ function App() {
     assistantSessionsRef.current = [saved, ...assistantSessionsRef.current.filter((item) => item.id !== saved.id)]
       .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
     setAssistantSessions(assistantSessionsRef.current);
-  }, []);
+  }, [activeVaultId]);
 
   /** 从主进程刷新密码库锁定与 Provider 状态。 */
   const refreshStatus = useCallback(async () => {
