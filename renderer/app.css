@@ -96,6 +96,8 @@ textarea { resize: vertical; }
 .loading-shell { display: grid; place-items: center; color: var(--gray); }
 
 .panel-head h2, .security-card h1 { margin: 0; color: var(--black); letter-spacing: 0.03em; }
+.directory-title-wrap { min-width: 0; flex: 1; }
+.directory-title { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .action-row, .generator-actions, .settings-button-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .record-actions { justify-content: flex-end; }
 

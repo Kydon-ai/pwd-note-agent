@@ -1357,9 +1357,10 @@ function App() {
             <div className={`workspace-grid ${isAssistantOpen ? 'assistant-open' : 'assistant-closed'}${isVaultDirectoryVisible ? '' : ' directory-hidden'}`}>
               {isVaultDirectoryVisible && <aside ref={sidebarRef} className="sidebar panel">
                 <div className="panel-head">
-                  <div>
-                    {/* <p className="eyebrow">Vault Index</p> */}
-                    <h2>{activeVault ? `${activeVault.icon.startsWith('data:') ? '🖼️' : activeVault.icon} ${activeVault.name}` : '密钥目录'}</h2>
+                  <div className="directory-title-wrap">
+                    <h2 className="directory-title" title={activeVault?.name ?? '密钥目录'}>
+                      {activeVault?.name ?? '密钥目录'}
+                    </h2>
                   </div>
                   <div className="directory-head-actions">
                     <span className="count-badge">{recordSummaries.length}</span>
@@ -1951,7 +1952,7 @@ function App() {
                 </Field>
                 <div className="settings-button-row export-actions">
                   <button type="button" className="ghost-button" onClick={() => void handleBatchImport()}>
-                    批量新增密钥
+                    批量导入密钥
                   </button>
                   <button type="button" className="ghost-button" onClick={() => void handleImportVault()}>
                     导入加密库
@@ -2013,6 +2014,7 @@ function App() {
                     max={10080}
                     value={settingsDraft.autoBackup.intervalMinutes}
                     onChange={(event) => updateAutoBackupSettings({ intervalMinutes: Number(event.currentTarget.value) || 1 })}
+                    style={{"width":'150px'}}
                   />
                 </Field>
                 <div className="field">
