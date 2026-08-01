@@ -4,6 +4,7 @@ out
 main.js
 preload.js
 renderer/*.js
+renderer/**/*.js
 
 
 develop_tasks/
