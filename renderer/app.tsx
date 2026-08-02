@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { ASSISTANT_GREETING, BATCH_IMPORT_TEMPLATE, DEFAULT_BATCH_GENERATE_COUNT } from './constants';
 import { RenameDialog, VaultEditorDialog } from './components/dialogs/VaultDialogs';
 import { ClearableInput, ClearableTextarea, CopyableInput, Field, SecurityCard } from './components/form-controls';
+import { TagMultiSelect } from './components/TagMultiSelect';
 import {
   buildGeneratedPassword,
   buildUrl,
@@ -104,6 +105,7 @@ function App() {
   const [isSecretVisible, setIsSecretVisible] = useState(false);
   const [isAssistantOpen, setIsAssistantOpen] = useState(false);
   const [recordSummaries, setRecordSummaries] = useState<VaultRecordSummary[]>([]);
+  const [availableTags, setAvailableTags] = useState<string[]>([]);
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
   const [draft, setDraft] = useState<RecordDraft>(() => createEmptyDraft());
   const [generatorOptions, setGeneratorOptions] = useState<GeneratorOptions>({
@@ -278,6 +280,22 @@ function App() {
     });
     return records;
   }, [activeVaultId, isUnlocked]);
+
+  /** 从当前密码库读取全部已有标签，供编辑器快速复用。 */
+  const refreshAvailableTags = useCallback(async (): Promise<string[]> => {
+    if (!isUnlocked) {
+      setAvailableTags([]);
+      return [];
+    }
+
+    const tags = await window.electronAPI.listVaultTags(activeVaultId);
+    setAvailableTags(tags);
+    return tags;
+  }, [activeVaultId, isUnlocked]);
+
+  useEffect(() => {
+    void refreshAvailableTags();
+  }, [refreshAvailableTags]);
 
   useEffect(() => {
     let cancelled = false;
@@ -546,10 +564,11 @@ function App() {
     try {
       const targetVaultId = activeVaultIdRef.current;
       const record = draftToRecord({ ...draft, vaultId: targetVaultId });
-      console.info('[Pwd-Note] save pwd recorder', { recordId: record.id, vaultId: record.vaultId });
-      console.info("[Pwd-Note] targetVaultId:",targetVaultId)
+      // console.info('[Pwd-Note] save pwd recorder', { recordId: record.id, vaultId: record.vaultId });
+      // console.info("[Pwd-Note] targetVaultId:",targetVaultId)
       const saved = await window.electronAPI.saveVaultRecord(record, targetVaultId);
       await refreshRecords(deferredSearchInput);
+      await refreshAvailableTags();
       startTransition(() => {
         setSelectedRecordId(saved.id);
         setDraft(recordToDraft(saved));
@@ -581,6 +600,7 @@ function App() {
       await window.electronAPI.deleteVaultRecordById(selectedRecordId);
       const remaining = recordSummaries.filter((record) => record.id !== selectedRecordId);
       setRecordSummaries(remaining);
+      await refreshAvailableTags();
       setSelectedRecordId(remaining[0]?.id ?? null);
       if (remaining.length === 0) {
         setDraft(createEmptyDraft(activeVaultId));
@@ -1179,6 +1199,7 @@ function App() {
       }
 
       const records = await refreshRecords('');
+      await refreshAvailableTags();
       setSearchInput('');
 
       const latestRecord = savedRecords[savedRecords.length - 1];
@@ -1258,6 +1279,7 @@ function App() {
       });
       if (success) {
         await refreshRecords(deferredSearchInput);
+        await refreshAvailableTags();
         window.electronAPI.showTip('success', `导入完成：新增 ${success.recordsImported} 条，覆盖 ${success.recordsOverwritten} 条，跳过 ${success.recordsSkipped} 条`);
         return;
       }
@@ -1288,6 +1310,7 @@ function App() {
       const result = await window.electronAPI.importBatchText(batchImportText, activeVaultIdRef.current);
       if (result.imported > 0) {
         await refreshRecords(deferredSearchInput);
+        await refreshAvailableTags();
       }
       setShowBatchImportModal(false);
       setBatchImportText('');
@@ -1572,11 +1595,11 @@ function App() {
                         </Field>
 
                         <Field label="标签">
-                          <ClearableInput
-                            value={draft.tagsText}
-                            onChange={(event) => updateDraft('tagsText', event.currentTarget.value)}
-                            onClear={() => updateDraft('tagsText', '')}
-                            placeholder="例如：工作, 支付, 重要"
+                          <TagMultiSelect
+                            selectedTags={draft.tags}
+                            options={availableTags}
+                            onChange={(tags) => updateDraft('tags', tags)}
+                            placeholder="选择已有标签或新增标签"
                           />
                         </Field>
 

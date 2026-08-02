@@ -64,6 +64,7 @@ declare global {
     listAutoBackups: (directory?: string) => Promise<AutoBackupFile[]>;
     restoreAutoBackup: (filePath: string, password: string) => Promise<AutoBackupRestoreResult>;
     listVaultRecords: (query?: VaultQuery) => Promise<VaultRecordSummary[]>;
+    listVaultTags: (vaultId?: string) => Promise<string[]>;
     getVaultRecord: (id: string) => Promise<PasswordRecord | null>;
     saveVaultRecord: (record: PasswordRecord, vaultId?: string) => Promise<PasswordRecord>;
     deleteVaultRecordById: (id: string) => Promise<boolean>;

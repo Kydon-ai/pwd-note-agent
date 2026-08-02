@@ -63,6 +63,7 @@ const electronAPI: ElectronAPI = {
   listAutoBackups: (directory) => ipcRenderer.invoke('list-auto-backups', directory),
   restoreAutoBackup: (filePath, password) => ipcRenderer.invoke('restore-auto-backup', filePath, password),
   listVaultRecords: (query) => ipcRenderer.invoke('list-vault-records', query),
+  listVaultTags: (vaultId) => ipcRenderer.invoke('list-vault-tags', vaultId),
   getVaultRecord: (id) => ipcRenderer.invoke('get-vault-record', id),
   saveVaultRecord: (record, vaultId) => ipcRenderer.invoke('save-vault-record', record, vaultId),
   deleteVaultRecordById: (id) => ipcRenderer.invoke('delete-vault-record-by-id', id),

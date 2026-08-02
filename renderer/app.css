@@ -134,7 +134,7 @@ button:disabled { cursor: not-allowed; opacity: 0.5; transform: none !important;
 .record-list, .chat-scroll { display: grid; align-content: start; gap: 8px; min-height: 0; overflow-x: hidden; overflow-y: auto; }
 .record-list { grid-auto-rows: max-content; padding-right: 2px; }
 .record-item-row { position: relative; display: flex; align-items: stretch; gap: 4px; min-width: 0; }
-.record-item { width: 100%; height: 116px; max-height: 116px; overflow-x: hidden; overflow-y: hidden; scrollbar-gutter: stable; padding: 11px 48px 11px 12px; text-align: left; background: var(--white); transition: transform 140ms ease, border-color 140ms ease, background-color 140ms ease; }
+.record-item { width: 100%; height: 116px; max-height: 116px; overflow-x: hidden; overflow-y: hidden; scrollbar-gutter: stable; padding: 11px; text-align: left; background: var(--white); transition: transform 140ms ease, border-color 140ms ease, background-color 140ms ease; }
 .record-item-row .record-item { flex: 1; min-width: 0; }
 .record-item:hover { transform: translateX(2px); border-color: var(--blue); }
 .record-item.active { border-color: var(--blue); background: var(--gray-light); box-shadow: inset 3px 0 0 var(--blue); }
@@ -151,6 +151,21 @@ button:disabled { cursor: not-allowed; opacity: 0.5; transform: none !important;
 .record-item p, .security-copy { margin: 6px 0 0; line-height: 1.45; }
 .tag-row, .action-chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .tag-pill { padding: 4px 7px; border-radius: 3px; color: var(--green); background: var(--gray-light); font-size: 0.74rem; }
+.tag-multiselect { position: relative; min-width: 0; }
+.tag-multiselect-control { display: flex; align-items: center; min-height: 40px; padding: 4px 8px; border: 1px solid var(--line); background: var(--white); cursor: text; }
+.tag-multiselect-values { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.tag-multiselect-values input { flex: 1 1 110px; min-width: 90px; min-height: 28px; padding: 3px 2px; border: 0; outline: 0; background: transparent; }
+.tag-multiselect-chip { padding: 4px 6px; border: 0; border-radius: 3px; color: var(--green); background: var(--gray-light); font-size: .75rem; white-space: nowrap; }
+.tag-multiselect-chip:hover { color: var(--blue); background: var(--gray-light); transform: none; }
+.tag-multiselect-arrow { flex: 0 0 auto; margin-left: 6px; color: var(--gray); font-size: 1rem; }
+.tag-multiselect-menu { position: absolute; top: calc(100% + 5px); left: 0; right: 0; z-index: 40; display: grid; gap: 3px; max-height: 220px; overflow-y: auto; padding: 6px; border: 1px solid var(--line); background: var(--white); box-shadow: var(--shadow); }
+.tag-multiselect-option, .tag-multiselect-create { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 8px; border: 0; background: transparent; color: var(--black); text-align: left; font-size: .8rem; }
+.tag-multiselect-option:hover, .tag-multiselect-create:hover { background: var(--gray-light); color: var(--blue); transform: none; }
+.tag-multiselect-option.selected { color: var(--blue); font-weight: 700; }
+.tag-multiselect-check { display: grid; place-items: center; width: 16px; height: 16px; border: 1px solid var(--line); color: var(--blue); font-size: .75rem; }
+.tag-multiselect-option.selected .tag-multiselect-check { border-color: var(--blue); background: var(--gray-light); }
+.tag-multiselect-create { border-bottom: 1px solid var(--line); color: var(--blue); font-weight: 700; }
+.tag-multiselect-empty { padding: 8px; color: var(--gray); font-size: .78rem; }
 
 .editor-panel { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 14px; }
 .editor-panel > .panel-head { margin-bottom: 0; }
@@ -163,7 +178,7 @@ button:disabled { cursor: not-allowed; opacity: 0.5; transform: none !important;
 .field > span, .settings-column h3 { color: var(--black); font-weight: 700; }
 .content-textarea { min-height: 92px; }
 .input-action-wrap { position: relative; min-width: 0; }
-.input-action-wrap > input { padding-right: 44px; }
+/* .input-action-wrap > input { padding-right: 44px; } */
 .input-action-wrap.has-two-actions > input { padding-right: 78px; }
 .input-action-group { position: absolute; top: 50%; right: 6px; display: flex; gap: 2px; transform: translateY(-50%); }
 .input-action-button { position: absolute; top: 50%; right: 6px; display: grid; place-items: center; width: 30px; height: 30px; padding: 4px; border: 0; border-radius: 4px; background: transparent; transform: translateY(-50%); }

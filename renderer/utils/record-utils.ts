@@ -17,7 +17,7 @@ export interface RecordDraft {
   description: string;
   urlProtocol: UrlProtocol;
   urlAddress: string;
-  tagsText: string;
+  tags: string[];
   userName: string;
   vaultId: string;
   minLength: number;
@@ -99,10 +99,7 @@ export function createGeneratedRecord(input: {
   const now = new Date().toISOString();
   const baseAccount = input.draft.account.trim() || '随机密钥';
   const account = input.count > 1 ? `${baseAccount} #${input.index + 1}` : baseAccount;
-  const tags = Array.from(new Set([
-    ...input.draft.tagsText.split(',').map((tag) => tag.trim()).filter(Boolean),
-    '自动生成',
-  ]));
+  const tags = Array.from(new Set([...input.draft.tags, '自动生成'].map((tag) => tag.trim()).filter(Boolean)));
 
   return {
     id: window.electronAPI.getUUID(),
@@ -141,7 +138,7 @@ export function createEmptyDraft(vaultId = 'default'): RecordDraft {
     description: '',
     urlProtocol: 'https://',
     urlAddress: '',
-    tagsText: '',
+    tags: [],
     userName: 'default',
     vaultId,
     minLength: 1,
@@ -196,7 +193,7 @@ export function recordToDraft(record: PasswordRecord): RecordDraft {
     description: record.description,
     urlProtocol: protocol,
     urlAddress: address,
-    tagsText: record.tags.join(', '),
+    tags: [...record.tags],
     userName: record.userName ?? 'default',
     vaultId: record.vaultId ?? 'default',
     minLength: Number.isFinite(minLength) && minLength > 0 ? minLength : contentLength,
@@ -223,7 +220,7 @@ export function draftToRecord(draft: RecordDraft): PasswordRecord {
       minLength: draft.minLength,
       maxLength: draft.maxLength,
     },
-    tags: draft.tagsText.split(',').map((tag) => tag.trim()).filter(Boolean),
+    tags: Array.from(new Set(draft.tags.map((tag) => tag.trim()).filter(Boolean))),
     userName: draft.userName,
     vaultId: draft.vaultId,
   };

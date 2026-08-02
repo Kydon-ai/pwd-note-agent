@@ -357,10 +357,11 @@ function registerIPC(): void {
     return result;
   });
   ipcMain.handle('list-vault-records', (_event, query?: VaultQuery) => vaultService.listRecordSummaries(query));
+  ipcMain.handle('list-vault-tags', (_event, vaultId?: string) => vaultService.listVaultTags(vaultId));
   ipcMain.handle('get-vault-record', (_event, id: string) => vaultService.getRecordById(id));
   ipcMain.handle('save-vault-record', (_event, record: PasswordRecord, vaultId?: string) => {
     const targetVaultId = typeof vaultId === 'string' && vaultId.trim() ? vaultId : record.vaultId;
-    console.info('[Pwd-Note] write into pwd record', { recordId: record.id, vaultId: targetVaultId ?? 'default' });
+    // console.info('[Pwd-Note] write into pwd record', { recordId: record.id, vaultId: targetVaultId ?? 'default' });
     return vaultService.saveRecord({ ...record, vaultId: targetVaultId });
   });
   ipcMain.handle('delete-vault-record-by-id', (_event, id: string) => vaultService.deleteRecordById(id));

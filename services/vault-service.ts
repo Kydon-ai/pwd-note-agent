@@ -232,6 +232,18 @@ export class VaultService {
       .slice(0, limit);
   }
 
+  /** 返回指定密码库中的全部标签，去重后按本地化排序供编辑器复用。 */
+  listVaultTags(vaultId = DEFAULT_VAULT_ID): string[] {
+    this.ensureReady();
+    return Array.from(new Set(
+      this.getStoredRecords()
+        .filter((record) => (record.vaultId ?? DEFAULT_VAULT_ID) === vaultId)
+        .flatMap((record) => record.tags ?? [])
+        .map((tag) => tag.trim())
+        .filter(Boolean),
+    )).sort((left, right) => left.localeCompare(right, 'zh-CN'));
+  }
+
   /** 根据 ID 读取并解密单条记录供本地编辑器使用。 */
   getRecordById(id: string): PasswordRecord | null {
     this.ensureReady();
@@ -1393,10 +1405,11 @@ function maskAccount(account: string): string {
     return '未命名密钥';
   }
 
-  const suffixMatch = account.match(/(\.[^./@]+)$/);
-  const suffix = suffixMatch?.[1] ?? '';
-  const prefix = account.slice(0, Math.min(2, account.length));
+  const fix_len= Math.floor(account.length * 0.3)
+  const prefix = account.slice(0,Math.min(3,fix_len))
+  const suffix = account.slice(account.length - Math.min(3,fix_len), account.length);
   const available = Math.max(4, account.length - prefix.length - suffix.length);
+  // console.log(prefix,suffix,available)
   const stars = '*'.repeat(Math.min(8, available));
   return `${prefix}${stars}${suffix}`;
 }
